@@ -45,5 +45,36 @@ typedef ap_ufixed<16, 0> frac_t; // C6 fraction
 typedef ap_uint<12> clsmask_tl; // 1 bit per SCL class, 1 = invalid
 typedef ap_uint<2> flag_t; // C6 tile decision
 
+// 3 - Enumverations
+enum DIR {
+	DIR_LOSS = 0, // change if delta < -T
+	DIR_FAIN = 1 // change if delta > t
+};
+
+enum TileFlag {
+	FLAG_NO_CHANGE = 0,
+	FLAG_CHANGE = 1,
+	FLAG_INSUFFICIENT = 2 // valid_count < V_min
+};
+
+enum SclClass {
+	SCL_NO_DATA = 0,
+	SCL_SATURATED = 1,
+	SCL_DARK = 2,
+	SCL_CLOUD_SHADOW = 3,
+	SCL_VEGETATION = 4,
+	SCL_NOT_VEGETATED = 5,
+	SCL_WATER = 6,
+	SCL_UNCLASSIFIED = 7,
+	SCL_CLOUD_MED = 8,
+	SCL_CLOUD_HIGH = 9,
+	SCL_CIRRUS = 10,
+	SCL_SNOW = 11
+};
+
+// in invlid in every configuration - no data, saturated, cloud shadow, medium/hihg cloud, cirrus
+// Bits 0, 1, 3, 8, 9, 10
+static const unsigned INVALID_BASE = 0x70B;
+
 
 }
