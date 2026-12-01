@@ -33,5 +33,17 @@ static const int T1 = 0, // pre-event
 static const int SLOT_A = 0, //ND = (A - B) / (A + B)
 	     	 SLOT_B = 1,
 
-// 2 - BASE TYPES
+// 2 - BASE TYPES, ordered in pipeline sequence
+typedef ap_uint<16> dn_t; // Sentinel-2 L2A digital number
+typedef ap_uint<16> l2a_off_t; // L2A offset register, DN units
+typedef ap_uint<4> scl_t; // SCL class code, 0 to 11 defined
+typedef ap_int<17> band_t; // DN offset, range [-65535 to 65535]
+typedef ap_uint<17> cnt_t; // Pixel counter, max of 65535
+typedef ap_ufixed<16, 2> gain_t; // C2 gain
+typedef ap_int<16> boff_t; // C2 offset
+typedef ap_ufixed<16, 0> frac_t; // C6 fraction
+typedef ap_uint<12> clsmask_tl; // 1 bit per SCL class, 1 = invalid
+typedef ap_uint<2> flag_t; // C6 tile decision
+
+
 }
