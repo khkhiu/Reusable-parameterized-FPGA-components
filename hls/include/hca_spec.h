@@ -149,7 +149,7 @@ typedef HcaCfg<16, DIR_LOSS, false> CfgLandslide16Min;
 
 // 5 - Pre-hazard setting
 
-num S2Band { S2_B03 = 3, S2_B04 = 4, S2_B08 = 8 };   // 10 m bands used in v3
+enum S2Band { S2_B03 = 3, S2_B04 = 4, S2_B08 = 8 };   // 10 m bands used in v3
  
 struct Routing { S2Band a, b; };
 static const Routing ROUTE_LANDSLIDE = { S2_B08, S2_B04 }; // NDVI
@@ -185,4 +185,48 @@ inline void flood_defaults(typename Cfg::regs_t &r) {
     r.P = 0.05; // PLACEHOLDER
 }
 
+// 6 - Component signatures
+// Reads LR_PIX values, writes TILE_PIX values.
+void u_upsample_scl(hls::stream<scl_t> &in, hls::stream<scl_t> &out);
+ 
+// C1: band stream synchronization + L2A offset. Each input carries TILE_PIX values.
+template <class Cfg>
+void c1_band_sync(hls::stream<dn_t> &a_t1, hls::stream<dn_t> &b_t1,
+                  hls::stream<dn_t> &a_t2, hls::stream<dn_t> &b_t2,
+                  l2a_off_t off_t1, l2a_off_t off_t2,
+                  hls::stream<typename Cfg::band_px_t> &out);
+ 
+// C2: radiometric harmonisation. Instantiated only when Cfg::HARM_EN.
+template <class Cfg>
+void c2_harmonise(hls::stream<typename Cfg::band_px_t> &in,
+                  const gain_t gain[2][2], const boff_t offset[2][2],
+                  hls::stream<typename Cfg::band_px_t> &out);
+ 
+// C3: validity mask. Each SCL input carries LR_PIX values; C3 instantiates one U per date internally.
+template <class Cfg>
+void c3_mask(hls::stream<scl_t> &scl_t1, hls::stream<scl_t> &scl_t2,
+             clsmask_t invalid_classes,
+             hls::stream<typename Cfg::mask_px_t> &out);
+ 
+// C4: normalized difference, both dates.
+template <class Cfg>
+void c4_nd(hls::stream<typename Cfg::band_px_t> &in,
+           hls::stream<typename Cfg::nd_px_t> &out);
+ 
+// C5: temporal comparison, index only (no mask input).
+template <class Cfg>
+void c5_temporal(hls::stream<typename Cfg::nd_px_t> &in,
+                 typename Cfg::thr_t T,
+                 hls::stream<typename Cfg::chg_px_t> &out);
+ 
+// C6: mask combination, tile accumulation and decision. The result leaves
+// through a one-element stream, which is legal inside a dataflow region on
+// every tool version, unlike scalar outputs.
+template <class Cfg>
+void c6_tile(hls::stream<typename Cfg::chg_px_t> &chg,
+             hls::stream<typename Cfg::mask_px_t> &mask,
+             frac_t P, cnt_t V_min,
+             hls::stream<typename Cfg::tile_result_t> &result);
 }
+
+#endif //HCA_SPEC_H
