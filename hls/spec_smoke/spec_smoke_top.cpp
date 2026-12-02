@@ -104,7 +104,10 @@ static void spec_smoke_core(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1,
     hls::stream<C::nd_px_t>   s_ndv("s_ndv");
     hls::stream<C::chg_px_t>  s_c("s_c");
     hls::stream<C::mask_px_t> s_m("s_m");
-#pragma HLS STREAM variable=s_m depth=64
+#pragma HLS STREAM variable=s_band depth=2
+#pragma HLS STREAM variable=s_ndv  depth=2
+#pragma HLS STREAM variable=s_c    depth=2
+#pragma HLS STREAM variable=s_m    depth=64    
     s_pack(a1, b1, a2, b2, off1, off2, gain, s_band);
     s_nd(s_band, s_ndv);
     s_chg(s_ndv, T, s_c);
@@ -135,6 +138,7 @@ void spec_smoke_top(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1,
 #pragma HLS INTERFACE mode=s_axilite port=valid_count
 #pragma HLS INTERFACE mode=s_axilite port=return
     hls::stream<C::tile_result_t> res("res");
+#pragma HLS STREAM variable=res depth=2
     spec_smoke_core(a1, b1, a2, b2, scl, off1, off2, gain, inv, T, P, V_min, res);
     C::tile_result_t r = res.read();
     *flag = r.flag;
