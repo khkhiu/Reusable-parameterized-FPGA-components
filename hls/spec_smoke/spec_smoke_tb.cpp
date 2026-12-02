@@ -15,42 +15,65 @@ void spec_smoke_top(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1,
                     clsmask_t inv, C::thr_t T, frac_t P, cnt_t V_min,
                     flag_t *flag, cnt_t *change_count, cnt_t *valid_count);
 
+                    static void fill_tile(int tile,
+                      hls::stream<dn_t> &a1, hls::stream<dn_t> &b1,
+                      hls::stream<dn_t> &a2, hls::stream<dn_t> &b2,
+                      hls::stream<scl_t> &scl,
+                      long &exp_valid, long &exp_change, int &exp_flag) {
+    exp_valid = 0;
+    exp_change = 0;
+    for (int i = 0; i < TILE_PIX; i++) {
+        bool nodata = false, cloud = false, drop = false;
+        if (tile == 0) {
+            int k = i % 8;
+            nodata = (k == 0);
+            cloud  = (k == 1);
+            drop   = (k == 2);
+        } else {
+            cloud  = (i % 2 == 0);
+        }
+        a1.write(nodata ? 0 : 3000);
+        b1.write(1500);
+        a2.write(drop ? 1500 : 3000);
+        b2.write(drop ? 3000 : 1500);
+        scl.write(cloud ? SCL_CLOUD_HIGH : SCL_VEGETATION);
+        if (!nodata && !cloud) {
+            exp_valid++;
+            if (drop) exp_change++;
+        }
+    }
+    exp_flag = (tile == 0) ? FLAG_CHANGE : FLAG_NO_CHANGE;
+}
+
 int main() {
     hls::stream<dn_t> a1("a1"), b1("b1"), a2("a2"), b2("b2");
     hls::stream<scl_t> scl("scl");
 
-    // Pattern, by pixel index i:
-    // i % 8 == 0 : no-data on t1 (DN = 0 in slot A) -> invalid
-    // i % 8 == 1 : cloud on t2 (SCL 9) -> invalid
-    // i % 8 == 2 : A > B at t1, A < B at t2 (index drops) -> change
-    // otherwise  : A > B on both dates -> valid, no change
-    
-    long exp_valid = 0, exp_change = 0;
-    for (int i = 0; i < TILE_PIX; i++) {
-        int k = i % 8;
-        a1.write(k == 0 ? 0 : 3000);
-        b1.write(1500);
-        a2.write(k == 2 ? 1500 : 3000);
-        b2.write(k == 2 ? 3000 : 1500);
-        scl.write(k == 1 ? SCL_CLOUD_HIGH : SCL_VEGETATION);
-        if (k != 0 && k != 1) { exp_valid++; if (k == 2) exp_change++; }
-    }
-
     C::regs_t r;
     landslide_defaults<C>(r);
 
-    flag_t flag; cnt_t cc, vc;
-    spec_smoke_top(a1, b1, a2, b2, scl, r.l2a_offset[T1], r.l2a_offset[T2],
-                   r.gain, r.invalid_classes, r.T, r.P, r.V_min, &flag, &cc, &vc);
-
     int fail = 0;
-    if ((long)vc != exp_valid)  { printf("FAIL valid_count %u, expected %ld\n", (unsigned)vc, exp_valid); fail = 1; }
-    if ((long)cc != exp_change) { printf("FAIL change_count %u, expected %ld\n", (unsigned)cc, exp_change); fail = 1; }
-    if (flag != FLAG_CHANGE)    { printf("FAIL flag %u, expected %d\n", (unsigned)flag, FLAG_CHANGE); fail = 1; }
-    if (!a1.empty() || !scl.empty()) { printf("FAIL inputs not fully consumed\n"); fail = 1; }
+    for (int tile = 0; tile < 2; tile++) {
+        long exp_valid, exp_change;
+        int exp_flag;
+        fill_tile(tile, a1, b1, a2, b2, scl, exp_valid, exp_change, exp_flag);
 
-    printf("%s: valid=%u change=%u flag=%u (spec v%d)\n",
-           fail ? "SPEC SMOKE FAILED" : "SPEC SMOKE PASSED",
-           (unsigned)vc, (unsigned)cc, (unsigned)flag, SPEC_VERSION);
+        flag_t flag; cnt_t cc, vc;
+        spec_smoke_top(a1, b1, a2, b2, scl, r.l2a_offset[T1], r.l2a_offset[T2],
+                       r.gain, r.invalid_classes, r.T, r.P, r.V_min, &flag, &cc, &vc);
+
+        int tfail = 0;
+        if ((long)vc != exp_valid)  { printf("tile %d FAIL valid_count %u, expected %ld\n", tile, (unsigned)vc, exp_valid); tfail = 1; }
+        if ((long)cc != exp_change) { printf("tile %d FAIL change_count %u, expected %ld\n", tile, (unsigned)cc, exp_change); tfail = 1; }
+        if ((int)flag != exp_flag)  { printf("tile %d FAIL flag %u, expected %d\n", tile, (unsigned)flag, exp_flag); tfail = 1; }
+        if (!a1.empty() || !b1.empty() || !a2.empty() || !b2.empty() || !scl.empty()) {
+            printf("tile %d FAIL inputs not fully consumed\n", tile); tfail = 1;
+        }
+        printf("tile %d %s: valid=%u change=%u flag=%u\n", tile, tfail ? "FAIL" : "ok",
+               (unsigned)vc, (unsigned)cc, (unsigned)flag);
+        fail |= tfail;
+    }
+
+    printf("%s (spec v%d, 2 tiles)\n", fail ? "SPEC SMOKE FAILED" : "SPEC SMOKE PASSED", SPEC_VERSION);
     return fail;
 }
