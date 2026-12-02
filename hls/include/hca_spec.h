@@ -31,7 +31,7 @@ static const int LR_PIX = LR_W * LR_H; // 16,384
 static const int T1 = 0, // pre-event
 	     	 T2 = 1; // post-event
 static const int SLOT_A = 0, //ND = (A - B) / (A + B)
-	     	 SLOT_B = 1,
+	     	 SLOT_B = 1;
 
 // 2 - BASE TYPES, ordered in pipeline sequence
 typedef ap_uint<16> dn_t; // Sentinel-2 L2A digital number
@@ -42,13 +42,13 @@ typedef ap_uint<17> cnt_t; // Pixel counter, max of 65535
 typedef ap_ufixed<16, 2> gain_t; // C2 gain
 typedef ap_int<16> boff_t; // C2 offset
 typedef ap_ufixed<16, 0> frac_t; // C6 fraction
-typedef ap_uint<12> clsmask_tl; // 1 bit per SCL class, 1 = invalid
+typedef ap_uint<12> clsmask_t; // 1 bit per SCL class, 1 = invalid
 typedef ap_uint<2> flag_t; // C6 tile decision
 
 // 3 - Enumverations
-enum DIR {
+enum Dir {
 	DIR_LOSS = 0, // change if delta < -T
-	DIR_FAIN = 1 // change if delta > t
+	DIR_GAIN = 1 // change if delta > t
 };
 
 enum TileFlag {
@@ -77,7 +77,7 @@ enum SclClass {
 static const unsigned INVALID_BASE = 0x70B;
 
 // 4 - Configuration
-template <int W_ND_, DIR DIR, bool HARM_EN_ = true, int ND_PIPE_ = 0>
+template <int W_ND_, Dir DIR_, bool HARM_EN_ = true, int ND_PIPE_ = 0>
 struct HcaCfg {
 	static_assert(W_ND_ >= 6 && W_ND_ <= 18, "W_ND out of supported range");
 	static_assert(ND_PIPE_ >= 0, "ND_PIPE must be >= 0");
@@ -85,7 +85,7 @@ struct HcaCfg {
 	static const int W_ND = W_ND_;
 	static const int F_ND = W_ND_ - 2; //for fractional bits
 	static const Dir DIR = DIR_;
-        static const bool HARM_EN = HARM_EN_;
+	static const bool HARM_EN = HARM_EN_;
 	static const int ND_PIPE = ND_PIPE_;
 
 	typedef ap_fixed<W_ND_, 2> nd_t; // C4 output, in [-1, 1]
@@ -120,10 +120,10 @@ struct HcaCfg {
 	};
 
 	// C6 output, once per tile
-	struct title_result_t {
+	struct tile_result_t {
 		flag_t flag;
 		cnt_t change_count;
-		cnt_t valide_count;
+		cnt_t valid_count;
 	};
 
 	// Host-side bundle of every runtime refister
@@ -192,9 +192,9 @@ void u_upsample_scl(hls::stream<scl_t> &in, hls::stream<scl_t> &out);
 // C1: band stream synchronization + L2A offset. Each input carries TILE_PIX values.
 template <class Cfg>
 void c1_band_sync(hls::stream<dn_t> &a_t1, hls::stream<dn_t> &b_t1,
-                  hls::stream<dn_t> &a_t2, hls::stream<dn_t> &b_t2,
-                  l2a_off_t off_t1, l2a_off_t off_t2,
-                  hls::stream<typename Cfg::band_px_t> &out);
+				  hls::stream<dn_t> &a_t2, hls::stream<dn_t> &b_t2,
+				  l2a_off_t off_t1, l2a_off_t off_t2,
+				  hls::stream<typename Cfg::band_px_t> &out);
  
 // C2: radiometric harmonisation. Instantiated only when Cfg::HARM_EN.
 template <class Cfg>
