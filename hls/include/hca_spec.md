@@ -36,9 +36,35 @@ Listed in pipeline order.
 | `clsmask_t` | `ap_uint<12>` | 1 bit per SCL class | 1 = invalid |
 | `flag_t` | `ap_uint<2>` | 0 to 2 used | C6 tile decision (`TileFlag`) |
  
-
-
-## 3. Enumerations
+# 3. Enumerations
+ 
+**`Dir`**, the direction of change that counts:
+ 
+| Value | Meaning |
+|---|---|
+| `DIR_LOSS` = 0 | Change if delta < −T |
+| `DIR_GAIN` = 1 | Change if delta > T |
+ 
+**`TileFlag`**, the C6 decision:
+ 
+| Value | Meaning |
+|---|---|
+| `FLAG_NO_CHANGE` = 0 | Enough valid pixels, change fraction not above P |
+| `FLAG_CHANGE` = 1 | Change fraction above P |
+| `FLAG_INSUFFICIENT` = 2 | valid_count < V_min |
+ 
+**`SclClass`**, the Sentinel-2 L2A Scene Classification codes:
+ 
+| Code | Name | Code | Name |
+|---|---|---|---|
+| 0 | `SCL_NO_DATA` | 6 | `SCL_WATER` |
+| 1 | `SCL_SATURATED` | 7 | `SCL_UNCLASSIFIED` |
+| 2 | `SCL_DARK` | 8 | `SCL_CLOUD_MED` |
+| 3 | `SCL_CLOUD_SHADOW` | 9 | `SCL_CLOUD_HIGH` |
+| 4 | `SCL_VEGETATION` | 10 | `SCL_CIRRUS` |
+| 5 | `SCL_NOT_VEGETATED` | 11 | `SCL_SNOW` |
+ 
+**`INVALID_BASE`** = `0x70B` (bits 0, 1, 3, 8, 9, 10) lists the classes that are invalid in every configuration: no data, saturated, cloud shadow, medium cloud, high cloud and cirrus.
 
 ## 4. Configuration
 
