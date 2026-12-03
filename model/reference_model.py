@@ -130,5 +130,37 @@ class Regs:
 def _check_range(name, v, lo, hi):
     if not lo <= int(v) <= hi:
         raise ValueError(f"{name} = {v} outside [{lo}, {hi}]")
+
+# 5 - Per-hazard settings
+S2_B03, S2_B04, S2_B08 = 3, 4, 8
+ROUTE_LANDSLIDE = (S2_B08, S2_B04)  # (slot A, slot B): NDVI
+ROUTE_FLOOD = (S2_B03, S2_B08)  # NDWI
+INVALID_LANDSLIDE = INVALID_BASE | (1 << SclClass.WATER)
+INVALID_FLOOD = INVALID_BASE
+ 
+ 
+def common_defaults(cfg: HcaCfg) -> Regs:
+    r = Regs()
+    r.l2a_offset = [1000, 1000]  # processing baseline >= 04.00
+    r.gain = [[to_raw_ufixed(1.0, 16, GAIN_FRAC)] * 2 for _ in range(2)]
+    r.offset = [[0, 0], [0, 0]]
+    r.V_min = TILE_PIX // 4  # 16,384
+    return r
+ 
+ 
+def landslide_defaults(cfg: HcaCfg) -> Regs:
+    r = common_defaults(cfg)
+    r.invalid_classes = INVALID_LANDSLIDE
+    r.T = to_raw_ufixed(0.2, cfg.W_ND - 1, cfg.F_ND)  # PLACEHOLDER
+    r.P = to_raw_ufixed(0.001, 16, FRAC_FRAC)  # PLACEHOLDER
+    return r
+ 
+ 
+def flood_defaults(cfg: HcaCfg) -> Regs:
+    r = common_defaults(cfg)
+    r.invalid_classes = INVALID_FLOOD
+    r.T = to_raw_ufixed(0.2, cfg.W_ND - 1, cfg.F_ND)  # PLACEHOLDER
+    r.P = to_raw_ufixed(0.05, 16, FRAC_FRAC)  # PLACEHOLDER
+    return r
  
  
