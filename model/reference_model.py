@@ -162,5 +162,125 @@ def flood_defaults(cfg: HcaCfg) -> Regs:
     r.T = to_raw_ufixed(0.2, cfg.W_ND - 1, cfg.F_ND)  # PLACEHOLDER
     r.P = to_raw_ufixed(0.05, 16, FRAC_FRAC)  # PLACEHOLDER
     return r
+
+ # Components
+def _i64(x):
+    return np.asarray(x, dtype=np.int64)
  
+ 
+def u_upsample_scl(scl_lr):
+    """U: (128, 128) SCL codes -> (256, 256), out[r][c] = in[r >> 1][c >> 1]."""
+    scl_lr = _i64(scl_lr)
+    if scl_lr.shape != (LR_H, LR_W):
+        raise ValueError(f"SCL tile must be {(LR_H, LR_W)}, got {scl_lr.shape}")
+    return scl_lr.repeat(2, axis=0).repeat(2, axis=1)
+ 
+ 
+def c1_band_sync(dn, l2a_offset):
+    """C1. dn is indexed [date][slot][...] with uint16 values.
+ 
+    Returns (b, nodata): b[date][slot][...] as band_t raws, nodata[date][...].
+    """
+    dn = _i64(dn)
+    if dn.min() < 0 or dn.max() > DN_MAX:
+        raise ValueError("DN outside uint16")
+    off = _i64(l2a_offset).reshape((2, 1) + (1,) * (dn.ndim - 2))
+    b = dn - off
+    nodata = (dn[:, SLOT_A] == 0) | (dn[:, SLOT_B] == 0)
+    return b, nodata
+ 
+ 
+def c2_harmonise(b, gain, offset):
+    """C2. Round half up, then saturate to band_t. nodata is untouched by C2."""
+    b = _i64(b)
+    shape = (2, 2) + (1,) * (b.ndim - 2)
+    g = _i64(gain).reshape(shape)
+    o = _i64(offset).reshape(shape)
+    acc = g * b + (o << GAIN_FRAC) + (1 << (GAIN_FRAC - 1))
+    return np.clip(acc >> GAIN_FRAC, BAND_MIN, BAND_MAX)  # >> is floor in numpy
+ 
+ 
+def c3_mask_full(scl_t1, scl_t2, invalid_classes):
+    """C3 after upsampling: per-pixel validity from 10 m SCL codes of both dates."""
+    def ok(k):
+        k = _i64(k)
+        if k.min() < 0 or k.max() > 15:
+            raise ValueError("SCL code outside scl_t (4 bits)")
+        return (k <= 11) & (((int(invalid_classes) >> np.minimum(k, 11)) & 1) == 0)
+    return ok(scl_t1) & ok(scl_t2)
+ 
+ 
+def c3_mask(scl_lr_t1, scl_lr_t2, invalid_classes):
+    """C3 as specified: one U per date, then the class test. Returns (256, 256)."""
+    return c3_mask_full(u_upsample_scl(scl_lr_t1), u_upsample_scl(scl_lr_t2),
+                        invalid_classes)
+ 
+ 
+def c4_nd(cfg: HcaCfg, b, nodata):
+    """C4. Returns (nd[date][...] raw with F_ND fractional bits, valid[date][...])."""
+    b = _i64(b)
+    a_, b_ = b[:, SLOT_A], b[:, SLOT_B]
+    s = a_ + b_
+    dlt = a_ - b_
+    valid = ~np.asarray(nodata, dtype=bool) & (s > 0)
+    s_safe = np.where(valid, s, 1)  # avoid divide-by-zero on lanes that are discarded
+    mag = (2 * np.abs(dlt) * cfg.ONE + s_safe) // (2 * s_safe)
+    mag = np.minimum(mag, cfg.ONE)
+    nd = np.where(valid, np.sign(dlt) * mag, 0)
+    return nd, valid
+ 
+ 
+def c5_temporal(cfg: HcaCfg, nd, nd_valid, T):
+    """C5. Returns (change, valid), index only, no mask input."""
+    nd = _i64(nd)
+    delta = nd[T2] - nd[T1]
+    valid = np.asarray(nd_valid[T1], bool) & np.asarray(nd_valid[T2], bool)
+    crossed = (delta < -int(T)) if cfg.DIR == Dir.LOSS else (delta > int(T))
+    return valid & crossed, valid
+ 
+ 
+@dataclass(frozen=True)
+class TileResult:
+    flag: int
+    change_count: int
+    valid_count: int
+ 
+ 
+def c6_tile(chg_change, chg_valid, mask_valid, P, V_min) -> TileResult:
+    """C6 over one tile (all pixels in the arrays)."""
+    v = np.asarray(chg_valid, bool) & np.asarray(mask_valid, bool)
+    vc = int(v.sum())
+    cc = int((np.asarray(chg_change, bool) & v).sum())
+    if vc < int(V_min):
+        flag = TileFlag.INSUFFICIENT
+    elif (cc << 16) > int(P) * vc:
+        flag = TileFlag.CHANGE
+    else:
+        flag = TileFlag.NO_CHANGE
+    return TileResult(int(flag), cc, vc)
+ 
+ 
+def run_pipeline(cfg: HcaCfg, regs: Regs, dn, scl_lr, mask_en: bool = True) -> dict:
+    """Whole tile: dn is (2, 2, 256, 256) [date][slot][row][col], scl_lr is
+    (2, 128, 128) [date][row][col]. mask_en=False models the build-phase-2
+    all-valid C3 stub. Returns every inter-stage value plus the tile result.
+    """
+    regs.check(cfg)
+    dn = _i64(dn)
+    if dn.shape != (2, 2, TILE_H, TILE_W):
+        raise ValueError(f"dn must be (2, 2, {TILE_H}, {TILE_W}), got {dn.shape}")
+    b, nodata = c1_band_sync(dn, regs.l2a_offset)
+    if cfg.HARM_EN:
+        b = c2_harmonise(b, regs.gain, regs.offset)
+    if mask_en:
+        scl_lr = _i64(scl_lr)
+        mask = c3_mask(scl_lr[T1], scl_lr[T2], regs.invalid_classes)
+    else:
+        mask = np.ones((TILE_H, TILE_W), dtype=bool)
+    nd, nd_valid = c4_nd(cfg, b, nodata)
+    change, chg_valid = c5_temporal(cfg, nd, nd_valid, regs.T)
+    tile = c6_tile(change, chg_valid, mask, regs.P, regs.V_min)
+    return {"band": b, "nodata": nodata, "mask": mask, "nd": nd,
+            "nd_valid": nd_valid, "change": change, "chg_valid": chg_valid,
+            "tile": tile}
  
