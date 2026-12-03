@@ -26,4 +26,36 @@ BOFF_MIN, BOFF_MAX = -(1 << 15), (1 << 15) - 1  # boff_t: ap_int<16>
 GAIN_FRAC = 14  # gain_t: ap_ufixed<16, 2>, Q2.14
 FRAC_FRAC = 16  # frac_t: ap_ufixed<16, 0>, Q0.16
 CNT_MAX = (1 << 17) - 1  # cnt_t: ap_uint<17>
+
+# 3 - Enumerations
+class Dir(IntEnum):
+    LOSS = 0  # change if delta < -T
+    GAIN = 1  # change if delta > T
+ 
+ 
+class TileFlag(IntEnum):
+    NO_CHANGE = 0
+    CHANGE = 1
+    INSUFFICIENT = 2  # valid_count < V_min
+ 
+ 
+class SclClass(IntEnum):
+    NO_DATA = 0
+    SATURATED = 1
+    DARK = 2
+    CLOUD_SHADOW = 3
+    VEGETATION = 4
+    NOT_VEGETATED = 5
+    WATER = 6
+    UNCLASSIFIED = 7
+    CLOUD_MED = 8
+    CLOUD_HIGH = 9
+    CIRRUS = 10
+    SNOW = 11
+ 
+ 
+INVALID_BASE = 0x70B  # bits 0, 1, 3, 8, 9, 10
+assert INVALID_BASE == sum(1 << c for c in (
+    SclClass.NO_DATA, SclClass.SATURATED, SclClass.CLOUD_SHADOW,
+    SclClass.CLOUD_MED, SclClass.CLOUD_HIGH, SclClass.CIRRUS))
  
