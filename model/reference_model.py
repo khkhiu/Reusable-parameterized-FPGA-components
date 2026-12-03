@@ -89,4 +89,46 @@ CfgLandslide16 = HcaCfg(16, Dir.LOSS)  # R0 base: NDVI loss
 CfgFlood16 = HcaCfg(16, Dir.GAIN)  # R1: NDWI gain
 CfgLandslide8 = HcaCfg(8, Dir.LOSS)  # R3: precision variant
 CfgLandslide16Min = HcaCfg(16, Dir.LOSS, HARM_EN=False)  # build phase 2
+
+ # Register conversion: AP_TRN, raw = floor(value * 2^frac)
+def to_raw_ufixed(value: float, width: int, frac: int) -> int:
+    """Raw bits of an unsigned fixed-point register written from a host double.
+ 
+    Multiplying a double by a power of two is exact, so floor() here gives the
+    same bits as the ap_ufixed conversion. Out-of-range values raise instead of
+    wrapping, because wrapping would hide a host bug.
+    """
+    raw = math.floor(value * (1 << frac))
+    if not 0 <= raw < (1 << width):
+        raise ValueError(f"{value} does not fit ap_ufixed<{width}, {width - frac}>")
+    return raw
+ 
+ 
+@dataclass
+class Regs:
+    """Every runtime register (mirrors regs_t). Fixed-point fields are raw ints."""
+    l2a_offset: list = field(default_factory=lambda: [0, 0])  # [date], DN units
+    gain: list = field(default_factory=lambda: [[0, 0], [0, 0]])  # [date][slot], raw Q2.14
+    offset: list = field(default_factory=lambda: [[0, 0], [0, 0]])  # [date][slot], DN units
+    invalid_classes: int = 0  # 12-bit mask, 1 = invalid
+    T: int = 0  # raw thr_t, F_ND fractional bits
+    P: int = 0  # raw Q0.16
+    V_min: int = 0
+ 
+    def check(self, cfg: HcaCfg) -> None:
+        for d in (T1, T2):
+            _check_range("l2a_offset", self.l2a_offset[d], 0, DN_MAX)
+            for s in (SLOT_A, SLOT_B):
+                _check_range("gain", self.gain[d][s], 0, (1 << 16) - 1)
+                _check_range("offset", self.offset[d][s], BOFF_MIN, BOFF_MAX)
+        _check_range("invalid_classes", self.invalid_classes, 0, (1 << 12) - 1)
+        _check_range("T", self.T, 0, cfg.T_MAX)
+        _check_range("P", self.P, 0, (1 << 16) - 1)
+        _check_range("V_min", self.V_min, 0, CNT_MAX)
+ 
+ 
+def _check_range(name, v, lo, hi):
+    if not lo <= int(v) <= hi:
+        raise ValueError(f"{name} = {v} outside [{lo}, {hi}]")
+ 
  
