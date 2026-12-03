@@ -58,4 +58,35 @@ INVALID_BASE = 0x70B  # bits 0, 1, 3, 8, 9, 10
 assert INVALID_BASE == sum(1 << c for c in (
     SclClass.NO_DATA, SclClass.SATURATED, SclClass.CLOUD_SHADOW,
     SclClass.CLOUD_MED, SclClass.CLOUD_HIGH, SclClass.CIRRUS))
+
+# 4 - Configurations
+@dataclass(frozen = True)
+class HcaCfg:
+    W_ND: int
+    DIR: Dir
+    HARM_EN: bool = True
+    ND_PIPE: int = 0 # hardware only, no effect on resutls
+
+    def __post_init__(self):
+        if not 6 <= self.W_ND <= 18:
+            raise ValueError("W_ND out of supported range")
+        if self.ND_PIPE < 0:
+            raise ValueError("ND_PIPE must be >= 0")
+
+    @property
+    def F_ND(self) -> int: #fractional bits of nd_t, delta_t and thr_t 
+        return self.W_ND - 2
+
+    @property
+    def ONE(self) -> int: #raw value of 1.0 in nd_t
+        return 1 << self.F_ND
+
+    @property
+    def T_MAX(self) -> int: #thr_t: ap_ufixed<W_ND - 1, 1>
+        return (1 << (self.W_ND - 1)) - 1
+
+CfgLandslide16 = HcaCfg(16, Dir.LOSS)  # R0 base: NDVI loss
+CfgFlood16 = HcaCfg(16, Dir.GAIN)  # R1: NDWI gain
+CfgLandslide8 = HcaCfg(8, Dir.LOSS)  # R3: precision variant
+CfgLandslide16Min = HcaCfg(16, Dir.LOSS, HARM_EN=False)  # build phase 2
  
