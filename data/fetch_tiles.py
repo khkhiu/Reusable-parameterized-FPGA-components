@@ -142,5 +142,160 @@ def open_pair(href10, href20):
     with rasterio.Env(**GDAL_ENV):
         return rasterio.open(href10), rasterio.open(href20)
 
+# search
+def cmd_search(scene, name, catalog, max_cloud=80.0, local=True):
+    """Candidate items for the event window, sorted by date, with the share of
+    hazard-valid SCL pixels inside the AOI (what matters, not tile-wide cloud)."""
+    box, crs = aoi_of(scene)
+    if crs != "EPSG:4326":
+        from rasterio.warp import transform_bounds
+        box = transform_bounds(crs, "EPSG:4326", *box, densify_pts=21)
+    items = catalog.search(list(box), scene["search"]["start"], scene["search"]["end"])
+    items.sort(key=lambda i: (i["properties"]["datetime"], i["id"]))
+    inv = HAZARDS[scene["hazard"]][1](HAZARDS[scene["hazard"]][0]).invalid_classes
+    print(f"{name}: {len(items)} items, event {scene['event_date']}")
+    print(f"{'id':28s} {'date':10s} {'base':6s} {'tile cloud':>10s} {'AOI valid':>9s}")
+    rows, marked = [], False
+    for it in items:
+        p = it["properties"]
+        cloud = p.get("eo:cloud_cover", float("nan"))
+        valid = float("nan")
+        if local and cloud <= max_cloud:
+            ds10, ds20 = open_pair(it["assets"]["nir"]["href"], it["assets"][SCL_ASSET]["href"])
+            with ds10, ds20:
+                c0, r0, nr, nc = grid_for(ds10, ds20, *aoi_of(scene))
+            scl = read_block(it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, nc * T // 2, nr * T // 2)
+            valid = float(rm.c3_mask_full(scl, np.full_like(scl, rm.SclClass.VEGETATION), inv).mean())
+        mark = ""
+        if not marked and item_date(it) >= scene["event_date"]:
+            mark, marked = "  <- first image after the event", True
+        rows.append((it, valid))
+        print(f"{it['id']:28s} {item_date(it):10s} {p.get('s2:processing_baseline', '?'):6s} "
+              f"{cloud:10.1f} {valid:9.1%}{mark}")
+    return rows
+
+
+# fetch
+def cmd_fetch(scene, name, catalog, out_root):
+    t1, t2 = catalog.get(scene["t1"]), catalog.get(scene["t2"])
+    check_pair(t1, t2)
+    offs = [l2a_offset(t1), l2a_offset(t2)]
+    ds10, ds20 = open_pair(t1["assets"]["nir"]["href"], t1["assets"][SCL_ASSET]["href"])
+    with ds10, ds20:
+        c0, r0, nr, nc = grid_for(ds10, ds20, *aoi_of(scene))
+        crs, tr = ds10.crs.to_string(), ds10.transform
+    for other in (t2,):  # same MGRS tile should mean same grid; make sure
+        o10, o20 = open_pair(other["assets"]["nir"]["href"], other["assets"][SCL_ASSET]["href"])
+        with o10, o20:
+            if o10.crs.to_string() != crs or tuple(o10.transform)[:6] != tuple(tr)[:6]:
+                raise ValueError("the two dates are on different grids")
+    W, H = nc * T, nr * T
+    print(f"{name}: {nr} x {nc} tiles of {T} x {T}, origin col {c0} row {r0} of {crs}, "
+          f"offsets {offs}")
+    blocks = {}
+    for d, it in enumerate((t1, t2)):
+        for band, key in ASSET.items():
+            blocks[(d, band)] = read_block(it["assets"][key]["href"], c0, r0, W, H)
+        blocks[(d, "scl")] = read_block(it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, W // 2, H // 2)
+    out = Path(out_root) / name
+    out.mkdir(parents=True, exist_ok=True)
+    files = []
+    for r in range(nr):
+        for c in range(nc):
+            ys, xs = slice(r * T, (r + 1) * T), slice(c * T, (c + 1) * T)
+            ys2, xs2 = slice(r * T // 2, (r + 1) * T // 2), slice(c * T // 2, (c + 1) * T // 2)
+            arrays = {f"B{b:02d}": np.stack([blocks[(d, b)][ys, xs] for d in (0, 1)]).astype(np.uint16)
+                      for b in ASSET}
+            arrays["SCL"] = np.stack([blocks[(d, "scl")][ys2, xs2] for d in (0, 1)]).astype(np.uint8)
+            arrays["l2a_offset"] = np.array(offs, np.int32)
+            col, row = c0 + c * T, r0 + r * T
+            meta = {"event": name, "hazard": scene["hazard"], "tile_row": r, "tile_col": c,
+                    "items": [t1["id"], t2["id"]], "dates": [item_date(t1), item_date(t2)],
+                    "processing_baseline": [t1["properties"].get("s2:processing_baseline"),
+                                            t2["properties"].get("s2:processing_baseline")],
+                    "crs": crs, "pixel_col": col, "pixel_row": row,
+                    "ul_xy": [tr.c + col * RES, tr.f - row * RES], "res_m": RES}
+            arrays["meta"] = np.array(json.dumps(meta))
+            f = out / f"{name}_r{r}_c{c}.npz"
+            np.savez_compressed(f, **arrays)
+            files.append(f)
+    summarise(name, scene["hazard"], files, out / "index.csv")
+    return files
+
+# first look
+def crop_sha256(z):
+    h = hashlib.sha256()
+    for k in ("B03", "B04", "B08", "SCL", "l2a_offset"):
+        h.update(np.ascontiguousarray(z[k]).tobytes())
+    return h.hexdigest()
+
+
+def summarise(name, hazard, files, index_path):
+    """Run the reference model on every crop with the hazard's default registers."""
+    cfg, defaults = HAZARDS[hazard]
+    route = rm.ROUTE_LANDSLIDE if hazard == "landslide" else rm.ROUTE_FLOOD
+    rows = []
+    for f in sorted(files):
+        z = np.load(f)
+        regs = defaults(cfg)
+        regs.l2a_offset = [int(v) for v in z["l2a_offset"]]
+        dn = np.stack([[z[f"B{route[0]:02d}"][d], z[f"B{route[1]:02d}"][d]] for d in (0, 1)])
+        res = rm.run_pipeline(cfg, regs, dn, z["SCL"])
+        ok = [float(rm.c3_mask_full(rm.u_upsample_scl(z["SCL"][d]),
+                                    np.full((T, T), rm.SclClass.VEGETATION), regs.invalid_classes).mean())
+              for d in (0, 1)]
+        meta = json.loads(str(z["meta"]))
+        t = res["tile"]
+        rows.append({"file": f.name, "row": meta["tile_row"], "col": meta["tile_col"],
+                     "valid_t1": f"{ok[0]:.3f}", "valid_t2": f"{ok[1]:.3f}",
+                     "flag": rm.TileFlag(t.flag).name, "change_count": t.change_count,
+                     "valid_count": t.valid_count,
+                     "change_frac": f"{t.change_count / t.valid_count:.4f}" if t.valid_count else "",
+                     "sha256": crop_sha256(z)})
+    with open(index_path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    flags = [r["flag"] for r in rows]
+    print(f"{name}: {len(rows)} tiles: " + ", ".join(f"{k} {flags.count(k)}" for k in
+                                                    ("CHANGE", "NO_CHANGE", "INSUFFICIENT")))
+    for r in rows:
+        if r["flag"] == "CHANGE":
+            print(f"  r{r['row']} c{r['col']}: change {r['change_count']} of {r['valid_count']} valid")
+    return rows
+
+
+# CLI
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("command", choices=["search", "fetch", "summary"])
+    ap.add_argument("events", nargs="*", help="event names in scenes.json (default: all)")
+    ap.add_argument("--scenes", default=str(HERE / "scenes.json"))
+    ap.add_argument("--out", default=str(HERE / "crops"))
+    ap.add_argument("--max-cloud", type=float, default=80.0,
+                    help="search: skip the AOI check for items cloudier than this (tile-wide %%)")
+    ap.add_argument("--no-local", action="store_true", help="search: skip the AOI check")
+    a = ap.parse_args(argv)
+    scenes = json.loads(Path(a.scenes).read_text())
+    events = a.events or list(scenes)
+    for e in events:
+        if e not in scenes:
+            ap.error(f"unknown event {e}; known: {', '.join(scenes)}")
+    if a.command == "summary":
+        for e in events:
+            files = sorted((Path(a.out) / e).glob("*.npz"))
+            summarise(e, scenes[e]["hazard"], files, Path(a.out) / e / "index.csv")
+        return 0
+    catalog = StacCatalog()
+    for e in events:
+        if a.command == "search":
+            cmd_search(scenes[e], e, catalog, a.max_cloud, not a.no_local)
+        else:
+            cmd_fetch(scenes[e], e, catalog, a.out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
 
 
