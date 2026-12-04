@@ -95,4 +95,52 @@ def check_pair(t1, t2):
         warnings.warn(f"processing baselines differ ({b1} vs {b2}): Sen2Cor versions and the "
                       "SCL classifier differ between dates")
 
+# geometry
+def grid_for(ds10, ds20, aoi, aoi_crs="EPSG:4326"):
+    """Tile grid over the AOI, on the 10 m raster, aligned so each tile starts on
+    a 20 m pixel (2x2 blocks of 10 m pixels line up with one SCL pixel).
+
+    aoi is (minx, miny, maxx, maxy) in aoi_crs (lon/lat by default). A lon/lat box
+    reprojected to UTM grows a little, because the grids are rotated; harmless.
+    Returns (col0, row0, n_rows, n_cols) in 10 m pixel units.
+    """
+    from rasterio.warp import transform_bounds
+    t10, t20 = ds10.transform, ds20.transform
+    if not (math.isclose(t10.a, RES) and math.isclose(t20.a, 2 * RES)):
+        raise ValueError("unexpected pixel sizes")
+    if not (math.isclose(t10.c, t20.c) and math.isclose(t10.f, t20.f)):
+        raise ValueError("10 m and 20 m rasters don't share an origin")
+    minx, miny, maxx, maxy = transform_bounds(aoi_crs, ds10.crs, *aoi, densify_pts=21)
+    col0 = max(0, math.ceil((minx - t10.c) / RES))
+    row0 = max(0, math.ceil((t10.f - maxy) / RES))
+    col1 = min(ds10.width, math.floor((maxx - t10.c) / RES))
+    row1 = min(ds10.height, math.floor((t10.f - miny) / RES))
+    col0 += col0 % 2
+    row0 += row0 % 2
+    nc, nr = (col1 - col0) // T, (row1 - row0) // T
+    if nr < 1 or nc < 1:
+        raise ValueError("AOI is smaller than one tile, or outside the scene")
+    return col0, row0, nr, nc
+
+
+def aoi_of(scene):
+    """(box, crs) of a scene's area of interest: aoi_lonlat, or aoi plus aoi_crs."""
+    if "aoi_lonlat" in scene:
+        return scene["aoi_lonlat"], "EPSG:4326"
+    return scene["aoi"], scene["aoi_crs"]
+
+
+def read_block(href, col, row, w, h):
+    import rasterio
+    from rasterio.windows import Window
+    with rasterio.Env(**GDAL_ENV), rasterio.open(href) as ds:
+        return ds.read(1, window=Window(col, row, w, h), boundless=False)
+
+
+def open_pair(href10, href20):
+    import rasterio
+    with rasterio.Env(**GDAL_ENV):
+        return rasterio.open(href10), rasterio.open(href20)
+
+
 
