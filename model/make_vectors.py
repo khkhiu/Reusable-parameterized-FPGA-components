@@ -354,4 +354,150 @@ def load_crop(path, t):
     r.l2a_offset = [int(v) for v in z["l2a_offset"]]
     return Case(dn.astype(np.int64), z["SCL"].astype(np.int64), r, {},
                 {"source": Path(path).name})
+
+# writing file name, little-endian dtype, function out -> array in stream order
+STREAMS = [
+    ("u_scl_t1.u8", "u1", lambda o: o["u_scl"][0]),
+    ("u_scl_t2.u8", "u1", lambda o: o["u_scl"][1]),
+    ("c1_band.i32", "<i4", lambda o: np.moveaxis(o["c1_band"], (0, 1), (-2, -1))),
+    ("c1_nodata.u8", "u1", lambda o: np.moveaxis(o["c1_nodata"], 0, -1)),
+    ("c2_band.i32", "<i4", lambda o: np.moveaxis(o["band"], (0, 1), (-2, -1))),
+    ("c3_valid.u8", "u1", lambda o: o["mask"]),
+    ("c4_nd.i32", "<i4", lambda o: np.moveaxis(o["nd"], 0, -1)),
+    ("c4_valid.u8", "u1", lambda o: np.moveaxis(o["nd_valid"], 0, -1)),
+    ("c5_change.u8", "u1", lambda o: o["change"]),
+    ("c5_valid.u8", "u1", lambda o: o["chg_valid"]),
+]
  
+ 
+def run_case(t, case):
+    """Run the model, keeping the C1 output and U output that run_pipeline doesn't return."""
+    out = rm.run_pipeline(t.cfg, case.regs, case.dn, case.scl, mask_en=t.mask_en)
+    c1_band, c1_nodata = rm.c1_band_sync(case.dn, case.regs.l2a_offset)
+    out["c1_band"], out["c1_nodata"] = c1_band, c1_nodata
+    out["u_scl"] = np.stack([rm.u_upsample_scl(case.scl[d]) for d in range(2)])
+    return out
+ 
+ 
+def write_case(root, cfg_name, name, t, case, out, description):
+    d = root / cfg_name / name
+    d.mkdir(parents=True, exist_ok=True)
+    files = {}
+ 
+    def put(fname, arr, dtype):
+        a = np.ascontiguousarray(np.asarray(arr).astype(dtype))
+        data = a.tobytes()
+        (d / fname).write_bytes(data)
+        files[fname] = {"dtype": np.dtype(dtype).str, "count": int(a.size),
+                        "sha256": hashlib.sha256(data).hexdigest()}
+ 
+    for di, date in enumerate(("t1", "t2")):
+        put(f"dn_a_{date}.u16", case.dn[di, rm.SLOT_A], "<u2")
+        put(f"dn_b_{date}.u16", case.dn[di, rm.SLOT_B], "<u2")
+        put(f"scl_{date}.u8", case.scl[di], "u1")
+    for fname, dtype, get in STREAMS:
+        if fname.startswith("c2_") and not t.cfg.HARM_EN:
+            continue
+        if (fname.startswith("u_") or fname.startswith("c3_")) and not t.mask_en:
+            continue
+        put(fname, get(out), dtype)
+    tile = out["tile"]
+    put("c6_result.u32", [tile.flag, tile.change_count, tile.valid_count], "<u4")
+ 
+    r = case.regs
+    meta = {
+        "spec_version": rm.SPEC_VERSION,
+        "generator_version": GENERATOR_VERSION,
+        "config": {"name": cfg_name, "W_ND": t.cfg.W_ND, "F_ND": t.cfg.F_ND,
+                   "DIR": t.cfg.DIR.name, "HARM_EN": t.cfg.HARM_EN, "mask_en": t.mask_en},
+        "case": name,
+        "description": description,
+        "regs_raw": {"l2a_offset": list(map(int, r.l2a_offset)),
+                     "gain": [list(map(int, g)) for g in r.gain],
+                     "offset": [list(map(int, o)) for o in r.offset],
+                     "invalid_classes": int(r.invalid_classes), "T": int(r.T),
+                     "P": int(r.P), "V_min": int(r.V_min)},
+        "expected": {"flag": rm.TileFlag(tile.flag).name, "change_count": tile.change_count,
+                     "valid_count": tile.valid_count},
+        "notes": {k: v for k, v in case.notes.items() if k != "edge_bands"},
+        "files": files,
+    }
+    (d / "meta.json").write_text(json.dumps(meta, indent=1) + "\n")
+    if "edge_bands" in case.notes:  # human-readable table of the C4 edge pairs, T1 view
+        rows = ["a_band,b_band,nd_valid,nd_raw"]
+        b = out["band"]
+        for i in range(case.notes["n_edges"]):
+            p = np.unravel_index(i, (H, W))
+            rows.append(f"{b[0, 0][p]},{b[0, 1][p]},{int(out['nd_valid'][0][p])},{out['nd'][0][p]}")
+        (d / "nd_edges.csv").write_text("\n".join(rows) + "\n")
+    return meta
+ 
+ 
+def generate(root, cfg_names, case_names, real=None, quiet=False):
+    root = Path(root)
+    summary = []
+    crops = [(p, crop_hazard(p)) for p in find_crops(real)]
+    for cfg_name in cfg_names:
+        t = CONFIGS[cfg_name]
+        jobs = []
+        for name in case_names:
+            build, needs_mask, needs_harm = CASES[name]
+            if (needs_mask and not t.mask_en) or (needs_harm and not t.cfg.HARM_EN):
+                continue
+            jobs.append((name, build, build.__doc__.strip().split("\n")[0]))
+        for path, hazard in crops:
+            if hazard is not None and hazard != t.hazard:
+                continue
+            jobs.append((f"real_{path.stem}", lambda t_, rng, r, p=path: load_crop(p, t_),
+                         f"Real Sentinel-2 crop {path.name}"))
+        for name, build, desc in jobs:
+            rng = np.random.default_rng(zlib.crc32(f"{cfg_name}/{name}".encode()))
+            case = build(t, rng, copy.deepcopy(t.defaults(t.cfg)))
+            out = run_case(t, case)
+            check_case(name, t, case, out)
+            meta = write_case(root, cfg_name, name, t, case, out, desc)
+            summary.append((cfg_name, name, meta))
+            if not quiet:
+                e = meta["expected"]
+                print(f"{cfg_name:18s} {name:20s} {e['flag']:12s} "
+                      f"change={e['change_count']:6d} valid={e['valid_count']:6d}")
+    write_manifest(root, summary)
+    return summary
+ 
+ 
+def write_manifest(root, summary):
+    """Small, committable record of every vector: expected result and file hashes.
+    Entries from earlier runs are kept, so subset runs add to it."""
+    path = root / "MANIFEST.json"
+    man = json.loads(path.read_text()) if path.exists() else {}
+    man["spec_version"], man["generator_version"] = rm.SPEC_VERSION, GENERATOR_VERSION
+    vecs = man.setdefault("vectors", {})
+    for cfg_name, name, meta in summary:
+        vecs[f"{cfg_name}/{name}"] = {"expected": meta["expected"],
+                                     "sha256": {f: v["sha256"] for f, v in meta["files"].items()}}
+    man["vectors"] = dict(sorted(vecs.items()))
+    path.write_text(json.dumps(man, indent=1) + "\n")
+ 
+ 
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--out", default=str(Path(__file__).resolve().parent.parent / "vectors"))
+    ap.add_argument("--configs", nargs="+", default=list(CONFIGS), choices=list(CONFIGS))
+    ap.add_argument("--cases", nargs="+", default=list(CASES), choices=list(CASES))
+    ap.add_argument("--real", nargs="+", help="real-crop .npz files or directories of them. "
+                    "Each crop goes to the configs of its own hazard")
+    ap.add_argument("--list", action="store_true", help="list cases and exit")
+    a = ap.parse_args(argv)
+    if a.list:
+        for name, (build, m, h) in CASES.items():
+            need = ", ".join(x for x, f in (("C3", m), ("C2", h)) if f)
+            print(f"{name:20s} {build.__doc__.strip().split(chr(10))[0]}"
+                  + (f"  [needs {need}]" if need else ""))
+        return 0
+    summary = generate(a.out, a.configs, a.cases, a.real)
+    print(f"{len(summary)} vectors written to {a.out}")
+    return 0
+ 
+ 
+if __name__ == "__main__":
+    sys.exit(main())
