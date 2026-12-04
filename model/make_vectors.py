@@ -37,3 +37,62 @@ CONFIGS = {
     "CfgLandslide16Min": Target(rm.CfgLandslide16Min, False, rm.ROUTE_LANDSLIDE, rm.landslide_defaults,
                                 "landslide"),
 }
+
+# case building blocks
+@dataclass
+class Case:
+    dn: np.ndarray  # (2, 2, H, W) [date][slot]
+    scl: np.ndarray  # (2, 128, 128) [date]
+    regs: rm.Regs
+    expect: dict = field(default_factory=dict)  # tile result fields that must match
+    notes: dict = field(default_factory=dict)  # extra facts recorded in meta.json
+ 
+ 
+def stable_nd(cfg):  # ND of the unchanged surface, and of the changed one
+    return (0.5, -0.1) if cfg.DIR == rm.Dir.LOSS else (-0.4, 0.3)
+ 
+ 
+def bands_for(nd, total=5000):
+    """Band values (after offset) with (A - B) / (A + B) close to nd."""
+    a = np.rint(total * (1 + np.asarray(nd, float)) / 2).astype(np.int64)
+    return a, total - a
+ 
+ 
+def exact_pair(cfg, v):
+    """Bands whose ND is exactly v (raw): A + B = 2^(F+1), so ND = (A - B) / 2 with no rounding."""
+    return cfg.ONE + v, cfg.ONE - v
+ 
+ 
+def to_dn(band, off=1000):
+    dn = np.asarray(band) + off
+    assert dn.min() >= 0 and dn.max() <= rm.DN_MAX, "DN outside uint16"
+    return dn
+ 
+ 
+def base_tile(cfg, rng, noise=50):
+    """Unchanged surface on both dates with small DN noise (deltas well inside T)."""
+    nd0, _ = stable_nd(cfg)
+    a, b = bands_for(nd0)
+    dn = np.empty((2, 2, H, W), np.int64)
+    for d in range(2):
+        dn[d, 0] = to_dn(a + rng.integers(-noise, noise + 1, (H, W)))
+        dn[d, 1] = to_dn(b + rng.integers(-noise, noise + 1, (H, W)))
+    return dn
+ 
+ 
+def change_pixels(cfg, dn, sel):
+    """Make the selected pixels change on T2, in the configured direction."""
+    a, b = bands_for(stable_nd(cfg)[1])
+    dn[1, 0][sel], dn[1, 1][sel] = to_dn(a), to_dn(b)
+ 
+ 
+def clear_scl():
+    return np.full((2,) + LR, rm.SclClass.VEGETATION, np.int64)
+ 
+ 
+def first_n(n):
+    sel = np.zeros(H * W, bool)
+    sel[:n] = True
+    return sel.reshape(H, W)
+ 
+ 
