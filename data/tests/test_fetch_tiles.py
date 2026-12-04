@@ -1,0 +1,180 @@
+
+"""
+Offline tests with fake GeoTIFF scenes and a fake STAC catalogue.
+"""
+
+import csv
+import json
+import sys
+import warnings
+from pathlib import Path
+
+import numpy as np
+import pytest
+import rasterio
+from rasterio.transform import from_origin
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import fetch_tiles as ft  # noqa: E402
+import reference_model as rm  # noqa: E402
+
+CRS = "EPSG:32632"
+X0, Y0 = 300000.0, 6820020.0  # scene upper-left corner
+N10 = 1600  # 16 km scene on the 10 m grid
+
+
+def _tif(path, arr, res, dtype):
+    with rasterio.open(path, "w", driver="GTiff", width=arr.shape[1], height=arr.shape[0], count=1,
+                       dtype=dtype, crs=CRS, transform=from_origin(X0, Y0, res, res), nodata=0) as ds:
+        ds.write(arr.astype(dtype), 1)
+
+
+def _item(tmp, iid, date, arrays, scl, offset, pb="05.00", grid="MGRS-32VLP"):
+    assets = {}
+    for band, key in ft.ASSET.items():
+        p = tmp / f"{iid}_{key}.tif"
+        _tif(p, arrays[band], 10, "uint16")
+        assets[key] = {"href": str(p), "raster:bands": [{"scale": 0.0001, "offset": offset}]}
+    p = tmp / f"{iid}_scl.tif"
+    _tif(p, scl, 20, "uint8")
+    assets["scl"] = {"href": str(p)}
+    return {"id": iid, "assets": assets,
+            "properties": {"datetime": f"{date}T11:00:00Z", "grid:code": grid,
+                           "s2:processing_baseline": pb, "eo:cloud_cover": 1.0}}
+
+
+class FakeCatalog:
+    def __init__(self, items):
+        self.items = {i["id"]: i for i in items}
+
+    def search(self, bbox, start, end):
+        return [i for i in self.items.values() if start <= ft.item_date(i) <= end]
+
+    def get(self, iid):
+        return self.items[iid]
+
+
+@pytest.fixture(scope="module")
+def world(tmp_path_factory):
+    """Forest scene; on T2 a bare 40x40-pixel scar sits in one tile and a cloud covers another."""
+    tmp = tmp_path_factory.mktemp("scenes")
+    rng = np.random.default_rng(0)
+    base = {3: 1700, 4: 1300, 8: 5000}  # DN including the 1000 offset: NDVI ~ 0.6
+    t1 = {b: v + rng.integers(-40, 41, (N10, N10)) for b, v in base.items()}
+    t2 = {b: v + rng.integers(-40, 41, (N10, N10)) for b, v in base.items()}
+    # AOI: 3 x 4 tiles starting at pixel (row 301, col 151) -> snapped to (302, 152)
+    r0, c0 = 302, 152
+    sr, sc = r0 + 256 + 100, c0 + 2 * 256 + 60  # scar inside tile (1, 2)
+    for b, v in {3: 1900, 4: 3200, 8: 3500}.items():
+        t2[b][sr:sr + 40, sc:sc + 40] = v
+    scl1 = np.full((N10 // 2, N10 // 2), rm.SclClass.VEGETATION)
+    scl2 = scl1.copy()
+    scl2[r0 // 2:(r0 + 256) // 2, (c0 + 3 * 256) // 2:(c0 + 4 * 256) // 2] = rm.SclClass.CLOUD_HIGH  # tile (0, 3)
+    items = [_item(tmp, "S2A_32VLP_20190728_1_L2A", "2019-07-28", t1, scl1, -0.1),
+             _item(tmp, "S2A_32VLP_20190827_1_L2A", "2019-08-27", t2, scl2, -0.1)]
+    minx, maxy = X0 + 151 * 10 - 5, Y0 - 301 * 10 + 5  # deliberately off the 20 m grid
+    maxx, miny = X0 + (152 + 4 * 256) * 10 + 15, Y0 - (302 + 3 * 256) * 10 - 15
+    scene = {"hazard": "landslide", "event_date": "2019-07-30",
+             "aoi": [minx, miny, maxx, maxy], "aoi_crs": CRS,
+             "search": {"start": "2019-07-01", "end": "2019-08-31"},
+             "t1": items[0]["id"], "t2": items[1]["id"]}
+    return {"tmp": tmp, "items": items, "scene": scene, "t1": t1, "t2": t2, "scl2": scl2,
+            "scar": (sr, sc)}
+
+
+def test_l2a_offset_from_asset_metadata(world):
+    it = json.loads(json.dumps(world["items"][0]))
+    assert ft.l2a_offset(it) == 1000
+    for a in ft.ASSET.values():
+        it["assets"][a]["raster:bands"][0]["offset"] = 0.0
+    it["properties"]["s2:processing_baseline"] = "02.13"
+    assert ft.l2a_offset(it) == 0
+    it["properties"]["s2:processing_baseline"] = "05.00"
+    with pytest.warns(UserWarning):
+        ft.l2a_offset(it)  # offset 0 at baseline 5: suspicious, warn
+    it["assets"]["red"]["raster:bands"][0]["offset"] = -0.1
+    with pytest.raises(ValueError):
+        ft.l2a_offset(it)  # bands disagree
+
+
+def test_check_pair(world):
+    a, b = world["items"]
+    ft.check_pair(a, b)
+    with pytest.raises(ValueError):
+        ft.check_pair(b, a)  # wrong order
+    c = json.loads(json.dumps(b))
+    c["properties"]["grid:code"] = "MGRS-32VLQ"
+    with pytest.raises(ValueError):
+        ft.check_pair(a, c)
+    c = json.loads(json.dumps(b))
+    c["properties"]["s2:processing_baseline"] = "02.13"
+    with pytest.warns(UserWarning):
+        ft.check_pair(a, c)
+
+
+def test_grid_snaps_to_20m(world):
+    it = world["items"][0]
+    with rasterio.open(it["assets"]["nir"]["href"]) as d10, rasterio.open(it["assets"]["scl"]["href"]) as d20:
+        c0, r0, nr, nc = ft.grid_for(d10, d20, *ft.aoi_of(world["scene"]))
+    assert (c0, r0, nr, nc) == (152, 302, 3, 4)
+    assert c0 % 2 == 0 and r0 % 2 == 0
+
+
+def test_fetch_writes_aligned_crops(world, tmp_path):
+    cat = FakeCatalog(world["items"])
+    files = ft.cmd_fetch(world["scene"], "jolster_test", cat, tmp_path)
+    assert len(files) == 12
+    z = np.load(tmp_path / "jolster_test" / "jolster_test_r1_c2.npz")
+    assert z["B08"].shape == (2, 256, 256) and z["B08"].dtype == np.uint16
+    assert z["SCL"].shape == (2, 128, 128) and z["SCL"].dtype == np.uint8
+    assert z["l2a_offset"].tolist() == [1000, 1000]
+    meta = json.loads(str(z["meta"]))
+    r, c = meta["pixel_row"], meta["pixel_col"]
+    assert (r, c) == (302 + 256, 152 + 512)
+    assert meta["ul_xy"] == [X0 + c * 10, Y0 - r * 10]
+    for b in (3, 4, 8):
+        assert np.array_equal(z[f"B{b:02d}"][1], world["t2"][b][r:r + 256, c:c + 256])
+    assert np.array_equal(z["SCL"][1], world["scl2"][r // 2:r // 2 + 128, c // 2:c // 2 + 128])
+
+
+def test_first_look_flags(world, tmp_path):
+    cat = FakeCatalog(world["items"])
+    ft.cmd_fetch(world["scene"], "jolster_test", cat, tmp_path)
+    rows = {(int(r["row"]), int(r["col"])): r
+            for r in csv.DictReader(open(tmp_path / "jolster_test" / "index.csv"))}
+    assert rows[(1, 2)]["flag"] == "CHANGE" and int(rows[(1, 2)]["change_count"]) == 1600
+    assert rows[(0, 3)]["flag"] == "INSUFFICIENT" and float(rows[(0, 3)]["valid_t2"]) == 0
+    others = [v["flag"] for k, v in rows.items() if k not in ((1, 2), (0, 3))]
+    assert others == ["NO_CHANGE"] * 10
+
+
+def test_crops_feed_make_vectors(world, tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "model"))
+    import make_vectors as mv
+    ft.cmd_fetch(world["scene"], "jolster_test", FakeCatalog(world["items"]), tmp_path)
+    out = tmp_path / "vec"
+    mv.generate(out, ["CfgLandslide16", "CfgFlood16"], [],
+                real=[tmp_path / "jolster_test" / "jolster_test_r1_c2.npz"], quiet=True)
+    meta = json.loads((out / "CfgLandslide16" / "real_jolster_test_r1_c2" / "meta.json").read_text())
+    assert meta["expected"] == {"flag": "CHANGE", "change_count": 1600, "valid_count": 65536}
+    assert not (out / "CfgFlood16").exists()  # landslide crop, flood config: skipped
+
+
+def test_search_reports_aoi_validity(world, capsys):
+    rows = ft.cmd_search(world["scene"], "jolster_test", FakeCatalog(world["items"]))
+    assert [r[0]["id"] for r in rows] == [i["id"] for i in world["items"]]
+    assert rows[0][1] == 1.0
+    assert 0.9 < rows[1][1] < 1.0  # one cloudy tile out of 12 in the AOI
+    assert "first image after the event" in capsys.readouterr().out
+
+
+def test_lonlat_aoi_covers_the_utm_box(world):
+    """The real scenes give lon/lat boxes, which grow when reprojected: never fewer tiles."""
+    from rasterio.warp import transform_bounds
+    sc = world["scene"]
+    lonlat = transform_bounds(CRS, "EPSG:4326", *sc["aoi"], densify_pts=21)
+    it = world["items"][0]
+    with rasterio.open(it["assets"]["nir"]["href"]) as d10, rasterio.open(it["assets"]["scl"]["href"]) as d20:
+        c0, r0, nr, nc = ft.grid_for(d10, d20, lonlat)
+    assert nr >= 3 and nc >= 4  # the reprojected box only grows, so never fewer tiles
+    assert c0 <= 152 and r0 <= 302 and c0 % 2 == 0 and r0 % 2 == 0
