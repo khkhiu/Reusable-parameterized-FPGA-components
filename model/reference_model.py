@@ -8,6 +8,8 @@ from enum import IntEnum
 import numpy as np
 import math
 
+SPEC_VERSION = 4
+
 # 1 - Tile geometry
 TILE_W = 256
 TILE_H = 256
