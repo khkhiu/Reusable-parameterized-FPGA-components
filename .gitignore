@@ -53,9 +53,14 @@ venv/
 .ipynb_checkpoints/
 *.egg-info/
 
+# Test vectors: regenerate with model/make_vectors.py; only the manifest is committed
+vectors/*
+!vectors/MANIFEST.json
+
 # Satellite data (fetched by data/fetch_tiles.py, never committed)
 data/raw/
 data/cache/
+data/crops/**/*.npz
 *.SAFE/
 *.jp2
 *.tif
@@ -71,6 +76,5 @@ Thumbs.db
 .idea/
 
 # Exceptions (things that match a rule above but SHOULD be committed)
-!vectors/**
 !results/**/*.csv
 !results/**/*.md
