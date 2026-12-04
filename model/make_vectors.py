@@ -296,4 +296,62 @@ CASES = {
     "harmonise_random": (case_harmonise_random, False, True),
     "random_full_range": (case_random_full_range, False, False),
 }
+
+# self-checks
+def check_case(name, t, case, out):
+    """Fail if the model output doesn't exercise what the case is for."""
+    tile = out["tile"]
+    for k, v in case.expect.items():
+        got = getattr(tile, k)
+        if got != int(v):
+            raise AssertionError(f"{name}: {k} = {got}, case expects {int(v)}")
+    cfg, b = t.cfg, out["band"]
+    if name == "nd_edges":
+        s = b[:, 0] + b[:, 1]
+        dlt = b[:, 0] - b[:, 1]
+        valid = out["nd_valid"]
+        assert (s == 0).any() and (s < 0).any(), "nd_edges: no A + B <= 0 case"
+        assert ((np.abs(dlt) > s) & valid).any(), "nd_edges: no clamp case"
+        for v in (cfg.ONE, -cfg.ONE):
+            assert ((out["nd"] == v) & (np.abs(dlt) == s) & valid).any(), "nd_edges: no exact +-1"
+        if case.notes["n_ties"]:
+            tie = valid & ((2 * np.abs(dlt) * cfg.ONE) % (2 * np.where(s > 0, s, 1)) == s)
+            assert (tie & (dlt > 0)).any() and (tie & (dlt < 0)).any(), "nd_edges: ties missing"
+    if name == "threshold_boundary":
+        delta = out["nd"][rm.T2] - out["nd"][rm.T1]
+        sign = -1 if cfg.DIR == rm.Dir.LOSS else 1
+        for k in (-1, 0, 1):
+            assert (delta == sign * (case.regs.T + k)).any(), f"threshold_boundary: no delta at T{k:+d}"
+    if name == "harmonise_random":
+        assert (b == rm.BAND_MAX).any() and (b == rm.BAND_MIN).any(), "harmonise_random: no saturation"
+    if name == "nodata_saturation":
+        nd = out["nodata"]
+        assert nd[0].sum() == case.notes["nodata_t1"] and nd[1].sum() == case.notes["nodata_t2"]
+    if name == "scl_classes":
+        assert set(np.unique(case.scl[0])) == set(range(16)) == set(np.unique(case.scl[1]))
+ 
+ 
+# real crops
+def crop_hazard(path):
+    """Hazard recorded in a crop by fetch_tiles.py, or None if it has no metadata."""
+    z = np.load(path)
+    return json.loads(str(z["meta"])).get("hazard") if "meta" in z.files else None
+ 
+ 
+def find_crops(paths):
+    """.npz files from a mix of files and directories (searched recursively)."""
+    out = []
+    for p in map(Path, paths or []):
+        out += sorted(p.rglob("*.npz")) if p.is_dir() else [p]
+    return out
+ 
+ 
+def load_crop(path, t):
+    """Real Sentinel-2 crop (.npz, format in model/README.md) routed for this config."""
+    z = np.load(path)
+    dn = np.stack([[z[f"B{t.route[0]:02d}"][d], z[f"B{t.route[1]:02d}"][d]] for d in range(2)])
+    r = t.defaults(t.cfg)
+    r.l2a_offset = [int(v) for v in z["l2a_offset"]]
+    return Case(dn.astype(np.int64), z["SCL"].astype(np.int64), r, {},
+                {"source": Path(path).name})
  
