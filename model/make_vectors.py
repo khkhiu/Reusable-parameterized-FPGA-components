@@ -95,4 +95,205 @@ def first_n(n):
     sel[:n] = True
     return sel.reshape(H, W)
  
+# Synthetic cases, each returns a Case. ctx: Target, rng, default Regs (a fresh copy).
+ 
+def case_clear_no_change(t, rng, r):
+    """Unchanged tile with DN noise. Baseline sanity."""
+    return Case(base_tile(t.cfg, rng), clear_scl(), r,
+                {"flag": rm.TileFlag.NO_CHANGE, "change_count": 0, "valid_count": rm.TILE_PIX})
+ 
+ 
+def case_block_change(t, rng, r):
+    """64x64 changed block (6.25% of the tile), above P for both hazards."""
+    dn = base_tile(t.cfg, rng)
+    sel = np.zeros((H, W), bool)
+    sel[96:160, 96:160] = True
+    change_pixels(t.cfg, dn, sel)
+    return Case(dn, clear_scl(), r,
+                {"flag": rm.TileFlag.CHANGE, "change_count": 4096, "valid_count": rm.TILE_PIX})
+ 
+ 
+def _p_boundary(t, rng, r, extra):
+    r.P = 1024  # 1/64: with every pixel valid, change_count = 1024 sits exactly on P
+    dn = base_tile(t.cfg, rng)
+    change_pixels(t.cfg, dn, first_n(1024 + extra))
+    flag = rm.TileFlag.CHANGE if extra else rm.TileFlag.NO_CHANGE
+    return Case(dn, clear_scl(), r, {"flag": flag, "change_count": 1024 + extra,
+                                     "valid_count": rm.TILE_PIX})
+ 
+ 
+def case_p_boundary_equal(t, rng, r):
+    """(change_count << 16) == P * valid_count exactly. Strict '>' gives NO_CHANGE."""
+    return _p_boundary(t, rng, r, 0)
+ 
+ 
+def case_p_boundary_plus1(t, rng, r):
+    """One change pixel above the exact P boundary gives CHANGE."""
+    return _p_boundary(t, rng, r, 1)
+ 
+ 
+def _vmin(t, rng, r, minus):
+    scl = clear_scl()
+    scl[:, 32:, :] = rm.SclClass.CLOUD_HIGH  # LR rows 0..31 clear: 4096 LR = 16384 px = V_min
+    dn = base_tile(t.cfg, rng)
+    if minus:
+        dn[0, 0, 0, 0] = 0  # one no-data pixel inside the clear region
+    vc = r.V_min - minus
+    flag = rm.TileFlag.INSUFFICIENT if minus else rm.TileFlag.NO_CHANGE
+    return Case(dn, scl, r, {"flag": flag, "valid_count": vc, "change_count": 0})
+ 
+ 
+def case_vmin_equal(t, rng, r):
+    """valid_count == V_min exactly: decided, not INSUFFICIENT. SCL clouds 3/4 of the tile."""
+    return _vmin(t, rng, r, 0)
+ 
+ 
+def case_vmin_minus1(t, rng, r):
+    """valid_count == V_min - 1 (one extra DN = 0 pixel): INSUFFICIENT."""
+    return _vmin(t, rng, r, 1)
+ 
+ 
+def case_all_cloud_t2(t, rng, r):
+    """Changed block, but T2 fully cloudy: INSUFFICIENT, not NO_CHANGE."""
+    c = case_block_change(t, rng, r)
+    c.scl[rm.T2] = rm.SclClass.CLOUD_MED
+    c.expect = {"flag": rm.TileFlag.INSUFFICIENT, "change_count": 0, "valid_count": 0}
+    return c
+ 
+ 
+def case_scl_classes(t, rng, r):
+    """All 16 SCL codes on each date, with the other date clear. Tests U and C3."""
+    scl = clear_scl()
+    codes = (np.arange(rm.LR_PIX) % 16).reshape(LR)
+    scl[rm.T1, :64] = codes[:64]
+    scl[rm.T2, 64:] = codes[64:]
+    dn = base_tile(t.cfg, rng)
+    sel = np.zeros((H, W), bool)
+    sel[:, ::3] = True  # changes spread across every class
+    change_pixels(t.cfg, dn, sel)
+    invalid = [k for k in range(16) if k > 11 or (r.invalid_classes >> k) & 1]
+    n_valid_codes = 16 - len(invalid)
+    # each half of the tile tests one date; codes are uniform, so n_valid_codes/16 of it survives
+    return Case(dn, scl, r, {"valid_count": rm.TILE_PIX * n_valid_codes // 16},
+                {"invalid_codes": invalid})
+ 
+ 
+def case_nodata_saturation(t, rng, r):
+    """DN = 0 in each band and date, and DN = 65535 with and without SCL SATURATED.
+    Kinds are set per 2x2 block so SCL lines up: kind = LR index % 8."""
+    dn = base_tile(t.cfg, rng)
+    scl = clear_scl()
+    kind_lr = (np.arange(rm.LR_PIX) % 8).reshape(LR)
+    kind = rm.u_upsample_scl(kind_lr)
+    dn[0, 0][kind == 1] = 0
+    dn[0, 1][kind == 2] = 0
+    dn[1, 0][kind == 3] = 0
+    dn[1, 1][kind == 4] = 0
+    dn[0, :, kind == 5] = 0
+    dn[0, 0][kind == 6] = rm.DN_MAX
+    scl[rm.T1][kind_lr == 6] = rm.SclClass.SATURATED
+    dn[1, 0][kind == 7] = rm.DN_MAX  # saturated DN but SCL says clear: C1 passes it on
+    n = rm.TILE_PIX // 8
+    return Case(dn, scl, r, {}, {"nodata_t1": 3 * n, "nodata_t2": 2 * n})
+ 
+ 
+def case_dark_below_offset(t, rng, r):
+    """DN mostly below the L2A offset: negative bands, A + B <= 0, clamping."""
+    r.V_min = 0  # few pixels survive; let C6 still make a decision
+    dn = rng.integers(1, 1600, (2, 2, H, W))
+    return Case(dn, clear_scl(), r, {}, {})
+ 
+ 
+def _tie_pairs(cfg, n=24):
+    """Band pairs (A, B), A + B = s > 0, |A - B| <= s, whose |ND| sits exactly on a 0.5 LSB tie.
+    A tie needs 2|d|2^F == s (mod 2s), which forces s = q 2^(F+1) with q even, |d| = q(2j+1)."""
+    out = []
+    max_s = 2 * (rm.DN_MAX - 1000)
+    q = 2
+    while q * (1 << (cfg.F_ND + 1)) <= max_s and len(out) < n:
+        s = q * (1 << (cfg.F_ND + 1))
+        for j in range(n):
+            d = q * (2 * j + 1)
+            if d >= s:
+                break
+            for sd in (d, -d):
+                out.append(((s + sd) // 2, (s - sd) // 2))
+        q += 2
+    return out[:n]
+ 
+ 
+def case_nd_edges(t, rng, r):
+    """C4 edge pairs on both dates: exact +-1, clamp both signs, A + B = 0 and < 0,
+    extremes, and rounding ties of both signs (plus +-1 DN around each tie)."""
+    cfg = t.cfg
+    edges = [(5000, 0), (0, 5000), (1, 0), (0, 1), (5000, -500), (-500, 5000),
+             (64535, -999), (-999, 64535), (500, -500), (0, 0), (-600, 100),
+             (-999, -999), (64535, 64535), (1, 1), (64535, 0), (0, 64535)]
+    ties = _tie_pairs(cfg)
+    for a, b in ties:
+        edges += [(a, b), (a + 1, b), (a - 1, b)]
+    e = np.array(edges, np.int64)
+    idx = np.arange(rm.TILE_PIX) % len(e)
+    dn = np.empty((2, 2, H, W), np.int64)
+    for d, shift in ((0, 0), (1, len(e) // 2)):  # T2 sees the same list, rotated
+        k = ((idx + shift) % len(e)).reshape(H, W)
+        dn[d, 0], dn[d, 1] = to_dn(e[k, 0]), to_dn(e[k, 1])
+    return Case(dn, clear_scl(), r, {}, {"n_edges": len(e), "n_ties": len(ties),
+                                        "edge_bands": e.tolist()})
+ 
+ 
+def case_threshold_boundary(t, rng, r):
+    """Deltas of exactly T - 3 .. T + 3 (with the configured sign), built from exact ND pairs."""
+    cfg = t.cfg
+    v1 = int(round(stable_nd(cfg)[0] * cfg.ONE))
+    sign = -1 if cfg.DIR == rm.Dir.LOSS else 1
+    deltas = np.array([sign * (r.T + k) for k in range(-3, 4)])
+    idx = (np.arange(rm.TILE_PIX) % len(deltas)).reshape(H, W)
+    v2 = v1 + deltas[idx]
+    a1, b1 = exact_pair(cfg, np.full((H, W), v1))
+    a2, b2 = exact_pair(cfg, v2)
+    dn = np.stack([[to_dn(a1), to_dn(b1)], [to_dn(a2), to_dn(b2)]])
+    n = rm.TILE_PIX // len(deltas)
+    rem = rm.TILE_PIX % len(deltas)  # the first `rem` deltas appear once more
+    exp_cc = sum(n + (i < rem) for i, k in enumerate(range(-3, 4)) if k > 0)
+    return Case(dn, clear_scl(), r, {"change_count": exp_cc, "valid_count": rm.TILE_PIX},
+                {"deltas": deltas.tolist()})
+ 
+ 
+def case_harmonise_random(t, rng, r):
+    """Random gain, offset and L2A offset per date and slot. Exercises C2 rounding and both
+    saturation limits (T2's L2A offset is high, so its bands are strongly negative)."""
+    r.gain = rng.integers(1 << 14, 1 << 16, (2, 2)).tolist()  # gain in [1, 4)
+    r.offset = rng.integers(rm.BOFF_MIN, rm.BOFF_MAX + 1, (2, 2)).tolist()
+    r.l2a_offset = [1000, 60000]
+    r.V_min = 0
+    dn = rng.integers(0, rm.DN_MAX + 1, (2, 2, H, W))
+    return Case(dn, clear_scl(), r, {}, {})
+ 
+ 
+def case_random_full_range(t, rng, r):
+    """Uniform DN over the full uint16 range and uniform SCL codes 0..15."""
+    r.V_min = 0
+    dn = rng.integers(0, rm.DN_MAX + 1, (2, 2, H, W))
+    scl = rng.integers(0, 16, (2,) + LR)
+    return Case(dn, scl, r, {}, {})
+ 
+ 
+# name -> (builder, needs C3 mask, needs C2)
+CASES = {
+    "clear_no_change": (case_clear_no_change, False, False),
+    "block_change": (case_block_change, False, False),
+    "p_boundary_equal": (case_p_boundary_equal, False, False),
+    "p_boundary_plus1": (case_p_boundary_plus1, False, False),
+    "vmin_equal": (case_vmin_equal, True, False),
+    "vmin_minus1": (case_vmin_minus1, True, False),
+    "all_cloud_t2": (case_all_cloud_t2, True, False),
+    "scl_classes": (case_scl_classes, True, False),
+    "nodata_saturation": (case_nodata_saturation, False, False),
+    "dark_below_offset": (case_dark_below_offset, False, False),
+    "nd_edges": (case_nd_edges, False, False),
+    "threshold_boundary": (case_threshold_boundary, False, False),
+    "harmonise_random": (case_harmonise_random, False, True),
+    "random_full_range": (case_random_full_range, False, False),
+}
  
