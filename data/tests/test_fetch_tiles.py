@@ -23,20 +23,20 @@ X0, Y0 = 300000.0, 6820020.0  # scene upper-left corner
 N10 = 1600  # 16 km scene on the 10 m grid
 
 
-def _tif(path, arr, res, dtype):
+def _tif(path, arr, res, dtype, x0=X0):
     with rasterio.open(path, "w", driver="GTiff", width=arr.shape[1], height=arr.shape[0], count=1,
-                       dtype=dtype, crs=CRS, transform=from_origin(X0, Y0, res, res), nodata=0) as ds:
+                       dtype=dtype, crs=CRS, transform=from_origin(x0, Y0, res, res), nodata=0) as ds:
         ds.write(arr.astype(dtype), 1)
 
 
-def _item(tmp, iid, date, arrays, scl, offset, pb="05.00", grid="MGRS-32VLP"):
+def _item(tmp, iid, date, arrays, scl, offset, pb="05.00", grid="MGRS-32VLP", x0=X0):
     assets = {}
     for band, key in ft.ASSET.items():
         p = tmp / f"{iid}_{key}.tif"
-        _tif(p, arrays[band], 10, "uint16")
+        _tif(p, arrays[band], 10, "uint16", x0)
         assets[key] = {"href": str(p), "raster:bands": [{"scale": 0.0001, "offset": offset}]}
     p = tmp / f"{iid}_scl.tif"
-    _tif(p, scl, 20, "uint8")
+    _tif(p, scl, 20, "uint8", x0)
     assets["scl"] = {"href": str(p)}
     return {"id": iid, "assets": assets,
             "properties": {"datetime": f"{date}T11:00:00Z", "grid:code": grid,
@@ -162,9 +162,9 @@ def test_crops_feed_make_vectors(world, tmp_path):
 
 def test_search_reports_aoi_validity(world, capsys):
     rows = ft.cmd_search(world["scene"], "jolster_test", FakeCatalog(world["items"]))
-    assert [r[0]["id"] for r in rows] == [i["id"] for i in world["items"]]
-    assert rows[0][1] == 1.0
-    assert 0.9 < rows[1][1] < 1.0  # one cloudy tile out of 12 in the AOI
+    assert [r["item"]["id"] for r in rows] == [i["id"] for i in world["items"]]
+    assert rows[0]["valid"] == 1.0 and rows[0]["inside"]
+    assert 0.9 < rows[1]["valid"] < 1.0  # one cloudy tile out of 12 in the AOI
     assert "first image after the event" in capsys.readouterr().out
 
 
@@ -178,3 +178,80 @@ def test_lonlat_aoi_covers_the_utm_box(world):
         c0, r0, nr, nc = ft.grid_for(d10, d20, lonlat)
     assert nr >= 3 and nc >= 4  # the reprojected box only grows, so never fewer tiles
     assert c0 <= 152 and r0 <= 302 and c0 % 2 == 0 and r0 % 2 == 0
+
+
+def test_aoi_past_scene_edge_fails_loudly(world):
+    it = world["items"][0]
+    sc = dict(world["scene"])
+    minx, miny, maxx, maxy = sc["aoi"]
+    with rasterio.open(it["assets"]["nir"]["href"]) as d10, rasterio.open(it["assets"]["scl"]["href"]) as d20:
+        with pytest.raises(ft.AoiOutsideScene, match="east by 2000 m"):
+            ft.grid_for(d10, d20, [minx, miny, X0 + N10 * 10 + 2000, maxy], CRS)
+        with pytest.raises(ft.AoiOutsideScene, match="west"):
+            ft.grid_for(d10, d20, [X0 - 50, miny, maxx, maxy], CRS)
+
+
+@pytest.fixture(scope="module")
+def season(world, tmp_path_factory):
+    """A month of candidates around a 2019-07-30 event, built to test every pick rule."""
+    tmp = tmp_path_factory.mktemp("season")
+    t1, t2 = world["t1"], world["t2"]
+    clear = np.full((N10 // 2, N10 // 2), rm.SclClass.VEGETATION)
+    cloudy = np.full_like(clear, rm.SclClass.CLOUD_MED)
+    spec = [  # id, date, scl, baseline, offset, origin
+        ("S2A_32VLP_20190720_1_L2A", "2019-07-20", clear, "05.00", -0.1, X0),   # good, but not the latest
+        ("S2B_32VLP_20190725_1_L2A", "2019-07-25", clear, "05.00", -0.1, X0),   # expected t1
+        ("S2A_32VLP_20190728_1_L2A", "2019-07-28", cloudy, "05.00", -0.1, X0),  # closer, but cloudy
+        ("S2A_32VLP_20190729_0_L2A", "2019-07-29", clear, "02.13", 0.0, X0),    # closer, other version
+        ("S2B_32VLP_20190730_1_L2A", "2019-07-30", clear, "05.00", -0.1, X0),   # event day: excluded
+        ("S2B_32VLP_20190731_0_L2A", "2019-07-31", clear, "02.13", 0.0, X0),    # closer, other version
+        ("S2A_32VLQ_20190801_1_L2A", "2019-08-01", clear, "05.00", -0.1, X0 + 10000),  # AOI not inside
+        ("S2B_32VLP_20190802_1_L2A", "2019-08-02", cloudy, "05.00", -0.1, X0),  # closer, but cloudy
+        ("S2A_32VLP_20190807_1_L2A", "2019-08-07", clear, "05.00", -0.1, X0),   # expected t2
+        ("S2B_32VLP_20190812_1_L2A", "2019-08-12", clear, "05.00", -0.1, X0),   # good, but not the earliest
+    ]
+    items = []
+    for iid, date, scl, pb, off, x0 in spec:
+        grid = "MGRS-" + iid.split("_")[1]
+        items.append(_item(tmp, iid, date, t1 if date < "2019-07-30" else t2, scl, off, pb, grid, x0))
+    return FakeCatalog(items)
+
+
+def test_pick_rules(world, season):
+    rows = ft.assess(world["scene"], season)
+    inside = {r["item"]["id"]: r["inside"] for r in rows}
+    assert inside["S2A_32VLQ_20190801_1_L2A"] is False
+    t1, t2, gap, grid, base = ft.choose_pair(rows, "2019-07-30")
+    assert (t1["item"]["id"], t2["item"]["id"]) == ("S2B_32VLP_20190725_1_L2A", "S2A_32VLP_20190807_1_L2A")
+    assert (gap, grid, base) == (13, "MGRS-32VLP", "05.00")
+
+
+def test_pick_reports_near_misses(world, season):
+    rows = [r for r in ft.assess(world["scene"], season) if r["item"]["properties"]["datetime"] < "2019-08-03"]
+    rows = [r for r in rows if "_0_" not in r["item"]["id"]]  # only cloudy images after the event
+    with pytest.raises(ValueError, match="clearest after the event is S2B_32VLP_20190802_1_L2A at 0.0%"):
+        ft.choose_pair(rows, "2019-07-30")
+
+
+def test_pick_write_pins_scenes_json(world, season, tmp_path):
+    path = tmp_path / "scenes.json"
+    sc = {k: v for k, v in world["scene"].items() if k not in ("t1", "t2")}
+    path.write_text(json.dumps({"new_event": sc, "other": {"hazard": "flood", "note": "Jølster"}}))
+    with pytest.raises(SystemExit, match="pick new_event --write"):
+        ft.cmd_fetch(sc, "new_event", season, tmp_path)
+    ft.cmd_pick(sc, "new_event", season, scenes_path=path)
+    saved = json.loads(path.read_text())
+    assert (saved["new_event"]["t1"], saved["new_event"]["t2"]) == \
+        ("S2B_32VLP_20190725_1_L2A", "S2A_32VLP_20190807_1_L2A")
+    assert "13 days" in saved["new_event"]["choice_note"]
+    assert saved["other"] == {"hazard": "flood", "note": "Jølster"}  # other events untouched
+    assert "Jølster" in path.read_text()  # non-ASCII kept readable
+
+
+def test_pick_failure_is_a_clean_message_naming_the_window(world, season):
+    sc = dict(world["scene"], search={"start": "2019-07-30", "end": "2019-08-03"})  # nothing before
+    with pytest.raises(SystemExit) as e:
+        ft.cmd_pick(sc, "narrow", season)
+    msg = str(e.value)
+    assert "no pair reaches 90%" in msg and "2019-07-30 to 2019-08-03" in msg
+    assert "Traceback" not in msg

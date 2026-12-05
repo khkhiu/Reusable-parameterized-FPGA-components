@@ -32,9 +32,13 @@ HAZARDS = {  # hazard -> (config, default registers)
 }
 
 GDAL_ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", AWS_NO_SIGN_REQUEST="YES",
-                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF", GDAL_HTTP_MAX_RETRY="4",
-                GDAL_HTTP_RETRY_DELAY="1")
-
+                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF",
+                GDAL_HTTP_MAX_RETRY="5", GDAL_HTTP_RETRY_DELAY="2",
+                GDAL_HTTP_CONNECTTIMEOUT="30",  # seconds; without these a stalled
+                GDAL_HTTP_TIMEOUT="120",        # connection can hang forever
+                GDAL_HTTP_MERGE_CONSECUTIVE_RANGES="YES", GDAL_HTTP_MULTIPLEX="YES",
+                GDAL_HTTP_VERSION="2", VSI_CACHE="TRUE")
+WORKERS = 8  # parallel window downloads
 
 # catalogue
 class StacCatalog:
@@ -96,6 +100,9 @@ def check_pair(t1, t2):
                       "SCL classifier differ between dates")
 
 # geometry
+class AoiOutsideScene(ValueError):
+    """The AOI is not fully inside a scene's raster."""
+
 def grid_for(ds10, ds20, aoi, aoi_crs="EPSG:4326"):
     """Tile grid over the AOI, on the 10 m raster, aligned so each tile starts on
     a 20 m pixel (2x2 blocks of 10 m pixels line up with one SCL pixel).
@@ -111,15 +118,24 @@ def grid_for(ds10, ds20, aoi, aoi_crs="EPSG:4326"):
     if not (math.isclose(t10.c, t20.c) and math.isclose(t10.f, t20.f)):
         raise ValueError("10 m and 20 m rasters don't share an origin")
     minx, miny, maxx, maxy = transform_bounds(aoi_crs, ds10.crs, *aoi, densify_pts=21)
-    col0 = max(0, math.ceil((minx - t10.c) / RES))
-    row0 = max(0, math.ceil((t10.f - maxy) / RES))
-    col1 = min(ds10.width, math.floor((maxx - t10.c) / RES))
-    row1 = min(ds10.height, math.floor((t10.f - miny) / RES))
+    left, top = t10.c, t10.f
+    right, bottom = left + ds10.width * RES, top - ds10.height * RES
+    out = {"west": left - minx, "east": maxx - right, "south": bottom - miny, "north": maxy - top}
+    out = {k: v for k, v in out.items() if v > 0}
+    if out:
+        sides = ", ".join(f"{k} by {v:.0f} m" for k, v in out.items())
+        raise AoiOutsideScene(f"AOI extends past the scene edge ({sides}). Sentinel-2 tiles overlap "
+                              "their neighbours, so try 'pick', which checks every tile covering the "
+                              "AOI, or shrink the AOI")
+    col0 = math.ceil((minx - left) / RES)
+    row0 = math.ceil((top - maxy) / RES)
+    col1 = math.floor((maxx - left) / RES)
+    row1 = math.floor((top - miny) / RES)
     col0 += col0 % 2
     row0 += row0 % 2
     nc, nr = (col1 - col0) // T, (row1 - row0) // T
     if nr < 1 or nc < 1:
-        raise ValueError("AOI is smaller than one tile, or outside the scene")
+        raise ValueError(f"AOI is smaller than one {T} x {T} tile ({T * RES / 1000:.2f} km)")
     return col0, row0, nr, nc
 
 
@@ -136,6 +152,27 @@ def read_block(href, col, row, w, h):
     with rasterio.Env(**GDAL_ENV), rasterio.open(href) as ds:
         return ds.read(1, window=Window(col, row, w, h), boundless=False)
 
+def download(jobs, workers=WORKERS):
+    """Read several windows in parallel, printing a line as each finishes.
+    jobs: {key: (href, col, row, w, h)} -> {key: array}."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    t0 = time.monotonic()
+    out = {}
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {ex.submit(read_block, *args): key for key, args in jobs.items()}
+        print(f"  downloading {len(jobs)} windows ...", flush=True)
+        for n, f in enumerate(as_completed(futs), 1):
+            key = futs[f]
+            out[key] = f.result()
+            d, band = key
+            label = "SCL" if band == "scl" else f"B{band:02d}"
+            mb = out[key].nbytes / 1e6
+            print(f"  [{n}/{len(jobs)}] T{d + 1} {label}: {out[key].shape[1]} x {out[key].shape[0]} px, "
+                  f"{mb:.1f} MB decoded, {time.monotonic() - t0:.0f} s elapsed", flush=True)
+    return out
+
+
 
 def open_pair(href10, href20):
     import rasterio
@@ -143,9 +180,10 @@ def open_pair(href10, href20):
         return rasterio.open(href10), rasterio.open(href20)
 
 # search
-def cmd_search(scene, name, catalog, max_cloud=80.0, local=True):
-    """Candidate items for the event window, sorted by date, with the share of
-    hazard-valid SCL pixels inside the AOI (what matters, not tile-wide cloud)."""
+def assess(scene, catalog, max_cloud=80.0, local=True):
+    """Candidate items for the event window, sorted by date. For each: the share of
+    hazard-valid SCL pixels inside the AOI (what matters, not tile-wide cloud), or
+    None if it wasn't checked, and whether the AOI fits inside the item's scene."""
     box, crs = aoi_of(scene)
     if crs != "EPSG:4326":
         from rasterio.warp import transform_bounds
@@ -153,30 +191,115 @@ def cmd_search(scene, name, catalog, max_cloud=80.0, local=True):
     items = catalog.search(list(box), scene["search"]["start"], scene["search"]["end"])
     items.sort(key=lambda i: (i["properties"]["datetime"], i["id"]))
     inv = HAZARDS[scene["hazard"]][1](HAZARDS[scene["hazard"]][0]).invalid_classes
-    print(f"{name}: {len(items)} items, event {scene['event_date']}")
-    print(f"{'id':28s} {'date':10s} {'base':6s} {'tile cloud':>10s} {'AOI valid':>9s}")
-    rows, marked = [], False
+    rows = []
     for it in items:
-        p = it["properties"]
-        cloud = p.get("eo:cloud_cover", float("nan"))
-        valid = float("nan")
+        cloud = it["properties"].get("eo:cloud_cover", float("nan"))
+        valid, inside = None, None
         if local and cloud <= max_cloud:
             ds10, ds20 = open_pair(it["assets"]["nir"]["href"], it["assets"][SCL_ASSET]["href"])
-            with ds10, ds20:
-                c0, r0, nr, nc = grid_for(ds10, ds20, *aoi_of(scene))
-            scl = read_block(it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, nc * T // 2, nr * T // 2)
-            valid = float(rm.c3_mask_full(scl, np.full_like(scl, rm.SclClass.VEGETATION), inv).mean())
-        mark = ""
-        if not marked and item_date(it) >= scene["event_date"]:
-            mark, marked = "  <- first image after the event", True
-        rows.append((it, valid))
-        print(f"{it['id']:28s} {item_date(it):10s} {p.get('s2:processing_baseline', '?'):6s} "
-              f"{cloud:10.1f} {valid:9.1%}{mark}")
+            try:
+                with ds10, ds20:
+                    c0, r0, nr, nc = grid_for(ds10, ds20, *aoi_of(scene))
+                inside = True
+            except AoiOutsideScene:
+                inside = False
+            if inside:
+                scl = read_block(it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, nc * T // 2, nr * T // 2)
+                valid = float(rm.c3_mask_full(scl, np.full_like(scl, rm.SclClass.VEGETATION), inv).mean())
+        rows.append({"item": it, "valid": valid, "inside": inside})
     return rows
+
+
+def cmd_search(scene, name, catalog, max_cloud=80.0, local=True):
+    rows = assess(scene, catalog, max_cloud, local)
+    print(f"{name}: {len(rows)} items, event {scene['event_date']}")
+    print(f"{'id':28s} {'date':10s} {'base':6s} {'tile cloud':>10s} {'AOI valid':>9s}")
+    marked = False
+    for r in rows:
+        it, p = r["item"], r["item"]["properties"]
+        valid = ("AOI not inside" if r["inside"] is False else
+                 "-" if r["valid"] is None else f"{r['valid']:.1%}")
+        mark = ""
+        if not marked and item_date(it) > scene["event_date"]:
+            mark, marked = "  <- first image after the event", True
+        print(f"{it['id']:28s} {item_date(it):10s} {p.get('s2:processing_baseline', '?'):6s} "
+              f"{p.get('eo:cloud_cover', float('nan')):10.1f} {valid:>9s}{mark}")
+    return rows
+
+
+# pick
+def choose_pair(rows, event_date, min_valid=0.9):
+    """Best (t1, t2) from assessed rows, or raise with the reason.
+
+    Both images must be on the same MGRS tile and processing baseline, contain the
+    whole AOI and have at least min_valid of the AOI hazard-valid. t1 is strictly
+    before the event date and t2 strictly after (an image taken on the event day
+    may predate the event). Within each (tile, baseline) group the latest good t1
+    and earliest good t2 are taken, to keep seasonal change out. Across groups the
+    newest baseline wins, then the shortest gap.
+    """
+    from datetime import date
+    groups = {}
+    for r in rows:
+        if r["inside"] and r["valid"] is not None:
+            p = r["item"]["properties"]
+            groups.setdefault((p.get("grid:code"), p.get("s2:processing_baseline", "")), []).append(r)
+    if not groups:
+        raise ValueError("no assessed image contains the whole AOI. Widen the search window")
+    best, near_misses = None, []
+    for (grid, base), rs in groups.items():
+        pre = [r for r in rs if item_date(r["item"]) < event_date]
+        post = [r for r in rs if item_date(r["item"]) > event_date]
+        good_pre = [r for r in pre if r["valid"] >= min_valid]
+        good_post = [r for r in post if r["valid"] >= min_valid]
+        if not (good_pre and good_post):
+            for side, cand in (("before", pre), ("after", post)):
+                if cand:
+                    c = max(cand, key=lambda r: r["valid"])
+                    near_misses.append(f"{grid} baseline {base}: clearest {side} the event is "
+                                       f"{c['item']['id']} at {c['valid']:.1%}")
+            continue
+        t1 = max(good_pre, key=lambda r: item_date(r["item"]))
+        t2 = min(good_post, key=lambda r: item_date(r["item"]))
+        gap = (date.fromisoformat(item_date(t2["item"])) - date.fromisoformat(item_date(t1["item"]))).days
+        key = (float(base or 0), -gap)
+        if best is None or key > best[0]:
+            best = (key, t1, t2, gap, grid, base)
+    if best is None:
+        raise ValueError(f"no pair reaches {min_valid:.0%} valid AOI on both dates; "
+                         + "; ".join(near_misses) + ". Widen the search window or lower --min-valid")
+    _, t1, t2, gap, grid, base = best
+    return t1, t2, gap, grid, base
+
+def cmd_pick(scene, name, catalog, scenes_path=None, min_valid=0.9, max_cloud=80.0):
+    """Propose a pre/post pair for the event; with scenes_path, pin it in scenes.json."""
+    rows = assess(scene, catalog, max_cloud, local=True)
+    win = f"{scene['search']['start']} to {scene['search']['end']}"
+    print(f"{name}: searched {win}, {len(rows)} images, event {scene['event_date']}")
+    try:
+        t1, t2, gap, grid, base = choose_pair(rows, scene["event_date"], min_valid)
+    except ValueError as e:
+        msg = str(e).replace("; ", "\n  ").replace(". Widen", ".\nWiden")
+        raise SystemExit(f"{name}: {msg}\n(search window in scenes.json: {win})")
+    i1, i2 = t1["item"], t2["item"]
+    note = (f"Picked by 'fetch_tiles.py pick' (min valid {min_valid:.0%}): {grid}, baseline {base}, "
+            f"{item_date(i1)} -> {item_date(i2)} ({gap} days), AOI valid {t1['valid']:.1%} and "
+            f"{t2['valid']:.1%}")
+    print(f"{name}: t1 {i1['id']}  t2 {i2['id']}\n  {note}")
+    if (scene.get("t1"), scene.get("t2")) not in ((None, None), (i1["id"], i2["id"])):
+        print(f"  currently pinned: {scene.get('t1')}  {scene.get('t2')}")
+    if scenes_path:
+        scenes = json.loads(Path(scenes_path).read_text())
+        scenes[name].update({"t1": i1["id"], "t2": i2["id"], "choice_note": note})
+        Path(scenes_path).write_text(json.dumps(scenes, indent=1, ensure_ascii=False) + "\n")
+        print(f"  pinned in {scenes_path}")
+    return i1["id"], i2["id"]
 
 
 # fetch
 def cmd_fetch(scene, name, catalog, out_root):
+    if not (scene.get("t1") and scene.get("t2")):
+        raise SystemExit(f"{name}: no t1/t2 pinned in scenes.json. Run 'fetch_tiles.py pick {name} --write'")
     t1, t2 = catalog.get(scene["t1"]), catalog.get(scene["t2"])
     check_pair(t1, t2)
     offs = [l2a_offset(t1), l2a_offset(t2)]
@@ -192,11 +315,12 @@ def cmd_fetch(scene, name, catalog, out_root):
     W, H = nc * T, nr * T
     print(f"{name}: {nr} x {nc} tiles of {T} x {T}, origin col {c0} row {r0} of {crs}, "
           f"offsets {offs}")
-    blocks = {}
+    jobs = {}
     for d, it in enumerate((t1, t2)):
         for band, key in ASSET.items():
-            blocks[(d, band)] = read_block(it["assets"][key]["href"], c0, r0, W, H)
-        blocks[(d, "scl")] = read_block(it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, W // 2, H // 2)
+            jobs[(d, band)] = (it["assets"][key]["href"], c0, r0, W, H)
+        jobs[(d, "scl")] = (it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, W // 2, H // 2)
+    blocks = download(jobs)
     out = Path(out_root) / name
     out.mkdir(parents=True, exist_ok=True)
     files = []
@@ -268,13 +392,16 @@ def summarise(name, hazard, files, index_path):
 # CLI
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("command", choices=["search", "fetch", "summary"])
+    ap.add_argument("command", choices=["search", "pick", "fetch", "summary"])
     ap.add_argument("events", nargs="*", help="event names in scenes.json (default: all)")
     ap.add_argument("--scenes", default=str(HERE / "scenes.json"))
     ap.add_argument("--out", default=str(HERE / "crops"))
     ap.add_argument("--max-cloud", type=float, default=80.0,
                     help="search: skip the AOI check for items cloudier than this (tile-wide %%)")
     ap.add_argument("--no-local", action="store_true", help="search: skip the AOI check")
+    ap.add_argument("--min-valid", type=float, default=0.9,
+                    help="pick: least share of the AOI that must be valid on each date (default 0.9)")
+    ap.add_argument("--write", action="store_true", help="pick: pin the chosen pair in scenes.json")
     a = ap.parse_args(argv)
     scenes = json.loads(Path(a.scenes).read_text())
     events = a.events or list(scenes)
@@ -290,6 +417,8 @@ def main(argv=None):
     for e in events:
         if a.command == "search":
             cmd_search(scenes[e], e, catalog, a.max_cloud, not a.no_local)
+        elif a.command == "pick":
+            cmd_pick(scenes[e], e, catalog, a.scenes if a.write else None, a.min_valid, a.max_cloud)
         else:
             cmd_fetch(scenes[e], e, catalog, a.out)
     return 0
@@ -297,5 +426,3 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
-
-

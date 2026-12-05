@@ -3,20 +3,43 @@
 | File | What it is |
 |---|---|
 | `scenes.json` | The events: hazard, area of interest, search window and the pinned pre/post item IDs, with sources |
-| `fetch_tiles.py` | Finds candidate dates, cuts the AOI into 256 × 256 tile pairs, and gives a first look with the reference model |
+| `fetch_tiles.py` | Finds and picks pre/post dates, cuts the AOI into 256 × 256 tile pairs, and gives a first look with the reference model |
 | `tests/` | Offline tests (fake scenes, no network) |
+| `pytest.ini` | Makes `python -m pytest` list each test by name |
 | `crops/<event>/` | Output: one `.npz` per tile (not committed) and `index.csv` (committed) |
 
 ```
 cd data
 pip install -r requirements.txt
-python -m pytest -q tests                     # 8 tests, offline
+python -m pytest                             # 12 tests, offline, listed by name
 python fetch_tiles.py search jolster_2019     # candidate dates and how clear the AOI is on each
+python fetch_tiles.py pick jolster_2019       # propose the best pre/post pair
 python fetch_tiles.py fetch                   # both events, about 70 tiles, a few minutes
 python fetch_tiles.py summary                 # rerun the model on existing crops
 ```
 
 Imagery comes from Earth Search (Element 84's public STAC catalogue of Sentinel-2 L2A as Cloud-Optimised GeoTIFFs). No account is needed, and only the AOI windows are downloaded.
+
+## Adding an event
+
+Any area and event works, as long as the hazard is one the pipeline has a config for (landslide or flood). Add an entry to `scenes.json` without `t1`/`t2`:
+
+```json
+"my_event": {
+ "hazard": "flood",
+ "event_date": "2024-09-14",
+ "description": "...",
+ "aoi_lonlat": [min_lon, min_lat, max_lon, max_lat],
+ "search": {"start": "2024-08-15", "end": "2024-10-15"},
+ "sources": ["..."]
+}
+```
+
+Then `python fetch_tiles.py pick my_event --write` pins the pair, and `fetch my_event` cuts the tiles. Pinned IDs keep results tied to exact images even if the catalogue reprocesses a scene later.
+
+`pick` rules: both images on the same MGRS tile and processing baseline; the whole AOI inside the scene; at least `--min-valid` (default 90%) of the AOI hazard-valid on each date; `t1` strictly before the event date and `t2` strictly after (an image from the event day may predate the event). It takes the latest good `t1` and the earliest good `t2`, to keep seasonal change out. Across tiles and baselines, the newest baseline wins, then the shortest gap. If nothing qualifies, it says how clear the best candidates were on each side.
+
+The AOI must fit inside one Sentinel-2 scene (a 110 km MGRS tile). If it crosses a scene edge, `fetch` stops and says by how much. Neighbouring tiles overlap by about 10 km, so `pick` often finds one that contains the whole AOI. Otherwise shrink the AOI.
 
 ## Events
 
