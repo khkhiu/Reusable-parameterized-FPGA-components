@@ -1,0 +1,47 @@
+{
+ "jolster_2019": {
+  "hazard": "landslide",
+  "event_date": "2019-07-30",
+  "description": "Rainstorm-triggered shallow landslides and debris flows around Vassenden, Jølster, western Norway",
+  "aoi_lonlat": [
+   5.98,
+   61.43,
+   6.245,
+   61.556
+  ],
+  "aoi_note": "About 7 km around Vassenden (61.4929 N, 6.1127 E), the area mapped by Rüther et al. (2022) and Lindsay et al. (2022)",
+  "search": {
+   "start": "2019-07-01",
+   "end": "2019-08-31"
+  },
+  "t1": "S2A_32VLP_20190728_1_L2A",
+  "t2": "S2A_32VLP_20190827_1_L2A",
+  "choice_note": "Collection 1 (baseline 05.00) on both dates, same orbit. Tile-level cloud 0.3% and 3.6%. Check 2019-08-02 and 2019-08-05 with 'search': they are closer to the event if the AOI itself is clear",
+  "sources": [
+   "Rüther, Hefre and Rubensdotter (2022), Norwegian Journal of Geology, doi:10.17850/njg102-3-04",
+   "Lindsay et al. (2022), Remote Sensing 14(10), 2301, doi:10.3390/rs14102301"
+  ]
+ },
+ "spain_2019": {
+  "hazard": "flood",
+  "event_date": "2019-09-13",
+  "description": "DANA (cut-off low) flooding of the lower Segura river plain (Vega Baja), Spain. A Sen1Floods11 event, S2 date 2019-09-18",
+  "aoi_lonlat": [
+   -0.98,
+   38.03,
+   -0.7,
+   38.16
+  ],
+  "aoi_note": "Vega Baja del Segura plain between Orihuela and Guardamar. Inside the Sen1Floods11 Spain event box (-1.112, 37.663, 1.221, 39.413)",
+  "search": {
+   "start": "2019-08-01",
+   "end": "2019-10-05"
+  },
+  "t1": "S2B_30SXH_20190819_1_L2A",
+  "t2": "S2B_30SXH_20190918_1_L2A",
+  "choice_note": "Picked by 'fetch_tiles.py pick' (min valid 90%): MGRS-30SXH, baseline 05.00, 2019-08-19 -> 2019-09-18 (30 days), AOI valid 100.0% and 100.0%",
+  "sources": [
+   "Bonafilia et al. (2020), Sen1Floods11, CVPR Workshops, doi:10.1109/CVPRW50498.2020.00113 (event metadata: Sen1Floods11_Metadata.geojson)"
+  ]
+ }
+}
