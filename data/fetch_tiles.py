@@ -31,6 +31,21 @@ HAZARDS = {  # hazard -> (config, default registers)
     "flood": (rm.CfgFlood16, rm.flood_defaults),
 }
 
+# Hazards without a pipeline config yet (burn arrives with R2) can still be searched and picked.
+# Their dates are judged on cloud classes only: whether SCL calls burned ground dark area or cloud
+# shadow is the open question scl_check.py answers, so those classes mustn't decide which dates win.
+INVALID_CLOUD_ONLY = sum(1 << c for c in (rm.SclClass.NO_DATA, rm.SclClass.SATURATED,
+                                          rm.SclClass.CLOUD_MED, rm.SclClass.CLOUD_HIGH,
+                                          rm.SclClass.CIRRUS))
+
+
+def search_invalid(hazard):
+    """Invalid-class mask used to judge how clear the AOI is on a candidate date."""
+    if hazard in HAZARDS:
+        cfg, defaults = HAZARDS[hazard]
+        return defaults(cfg).invalid_classes
+    return INVALID_CLOUD_ONLY
+
 GDAL_ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", AWS_NO_SIGN_REQUEST="YES",
                 CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF",
                 GDAL_HTTP_MAX_RETRY="5", GDAL_HTTP_RETRY_DELAY="2",
@@ -183,20 +198,28 @@ def open_pair(href10, href20):
 def assess(scene, catalog, max_cloud=80.0, local=True):
     """Candidate items for the event window, sorted by date. For each: the share of
     hazard-valid SCL pixels inside the AOI (what matters, not tile-wide cloud), or
-    None if it wasn't checked, and whether the AOI fits inside the item's scene."""
+    None if it wasn't checked, whether the AOI fits inside the item's scene, and
+    whether the item's files could be opened at all (some older items point to
+    requester-pays JPEG 2000 files, which need AWS credentials)."""
     box, crs = aoi_of(scene)
     if crs != "EPSG:4326":
         from rasterio.warp import transform_bounds
         box = transform_bounds(crs, "EPSG:4326", *box, densify_pts=21)
     items = catalog.search(list(box), scene["search"]["start"], scene["search"]["end"])
     items.sort(key=lambda i: (i["properties"]["datetime"], i["id"]))
-    inv = HAZARDS[scene["hazard"]][1](HAZARDS[scene["hazard"]][0]).invalid_classes
+    from rasterio.errors import RasterioIOError
+    inv = search_invalid(scene["hazard"])
     rows = []
     for it in items:
         cloud = it["properties"].get("eo:cloud_cover", float("nan"))
-        valid, inside = None, None
+        valid, inside, readable = None, None, None
         if local and cloud <= max_cloud:
-            ds10, ds20 = open_pair(it["assets"]["nir"]["href"], it["assets"][SCL_ASSET]["href"])
+            try:
+                ds10, ds20 = open_pair(it["assets"]["nir"]["href"], it["assets"][SCL_ASSET]["href"])
+                readable = True
+            except RasterioIOError:
+                rows.append({"item": it, "valid": None, "inside": None, "readable": False})
+                continue
             try:
                 with ds10, ds20:
                     c0, r0, nr, nc = grid_for(ds10, ds20, *aoi_of(scene))
@@ -206,35 +229,43 @@ def assess(scene, catalog, max_cloud=80.0, local=True):
             if inside:
                 scl = read_block(it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, nc * T // 2, nr * T // 2)
                 valid = float(rm.c3_mask_full(scl, np.full_like(scl, rm.SclClass.VEGETATION), inv).mean())
-        rows.append({"item": it, "valid": valid, "inside": inside})
+        rows.append({"item": it, "valid": valid, "inside": inside, "readable": readable})
     return rows
 
 
 def cmd_search(scene, name, catalog, max_cloud=80.0, local=True):
     rows = assess(scene, catalog, max_cloud, local)
-    print(f"{name}: {len(rows)} items, event {scene['event_date']}")
+    end = scene.get("event_end", scene["event_date"])
+    print(f"{name}: {len(rows)} items, event {scene['event_date']}"
+          + (f" to {end}" if end != scene["event_date"] else ""))
     print(f"{'id':28s} {'date':10s} {'base':6s} {'tile cloud':>10s} {'AOI valid':>9s}")
     marked = False
     for r in rows:
         it, p = r["item"], r["item"]["properties"]
-        valid = ("AOI not inside" if r["inside"] is False else
+        valid = ("not readable" if r.get("readable") is False else
+                 "AOI not inside" if r["inside"] is False else
                  "-" if r["valid"] is None else f"{r['valid']:.1%}")
         mark = ""
-        if not marked and item_date(it) > scene["event_date"]:
+        if not marked and item_date(it) > end:
             mark, marked = "  <- first image after the event", True
         print(f"{it['id']:28s} {item_date(it):10s} {p.get('s2:processing_baseline', '?'):6s} "
               f"{p.get('eo:cloud_cover', float('nan')):10.1f} {valid:>9s}{mark}")
+    n_bad = sum(1 for r in rows if r.get("readable") is False)
+    if n_bad:
+        print(f"{n_bad} item(s) not readable: they point to requester-pays JPEG 2000 files "
+              "(needs AWS credentials), so pick skips them")
     return rows
 
 
 # pick
-def choose_pair(rows, event_date, min_valid=0.9):
+def choose_pair(rows, event_date, min_valid=0.9, event_end=None):
     """Best (t1, t2) from assessed rows, or raise with the reason.
 
     Both images must be on the same MGRS tile and processing baseline, contain the
     whole AOI and have at least min_valid of the AOI hazard-valid. t1 is strictly
-    before the event date and t2 strictly after (an image taken on the event day
-    may predate the event). Within each (tile, baseline) group the latest good t1
+    before the event date and t2 strictly after event_end (default: the event date;
+    an image taken on that day may predate the event). Events that last weeks, such
+    as fires, set event_end so t2 isn't caught mid-event. Within each (tile, baseline) group the latest good t1
     and earliest good t2 are taken, to keep seasonal change out. Across groups the
     newest baseline wins, then the shortest gap.
     """
@@ -245,11 +276,15 @@ def choose_pair(rows, event_date, min_valid=0.9):
             p = r["item"]["properties"]
             groups.setdefault((p.get("grid:code"), p.get("s2:processing_baseline", "")), []).append(r)
     if not groups:
-        raise ValueError("no assessed image contains the whole AOI. Widen the search window")
+        n_bad = sum(1 for r in rows if r.get("readable") is False)
+        why = (f" ({n_bad} of {len(rows)} images could not be opened: older items can point to "
+               "requester-pays JPEG 2000 files)" if n_bad else "")
+        raise ValueError(f"no readable image contains the whole AOI{why}. Widen the search "
+                         "window, or choose an event from a period with free COG items")
     best, near_misses = None, []
     for (grid, base), rs in groups.items():
         pre = [r for r in rs if item_date(r["item"]) < event_date]
-        post = [r for r in rs if item_date(r["item"]) > event_date]
+        post = [r for r in rs if item_date(r["item"]) > (event_end or event_date)]
         good_pre = [r for r in pre if r["valid"] >= min_valid]
         good_post = [r for r in post if r["valid"] >= min_valid]
         if not (good_pre and good_post):
@@ -277,7 +312,8 @@ def cmd_pick(scene, name, catalog, scenes_path=None, min_valid=0.9, max_cloud=80
     win = f"{scene['search']['start']} to {scene['search']['end']}"
     print(f"{name}: searched {win}, {len(rows)} images, event {scene['event_date']}")
     try:
-        t1, t2, gap, grid, base = choose_pair(rows, scene["event_date"], min_valid)
+        t1, t2, gap, grid, base = choose_pair(rows, scene["event_date"], min_valid,
+                                              scene.get("event_end"))
     except ValueError as e:
         msg = str(e).replace("; ", "\n  ").replace(". Widen", ".\nWiden")
         raise SystemExit(f"{name}: {msg}\n(search window in scenes.json: {win})")
@@ -408,10 +444,18 @@ def main(argv=None):
     for e in events:
         if e not in scenes:
             ap.error(f"unknown event {e}; known: {', '.join(scenes)}")
+    if a.command in ("fetch", "summary"):
+        skip = [e for e in events if scenes[e]["hazard"] not in HAZARDS]
+        for e in skip:
+            print(f"{e}: skipped, no pipeline config for hazard '{scenes[e]['hazard']}' yet "
+                  "(burn arrives with R2; for now use scl_check.py)")
+        events = [e for e in events if e not in skip]
     if a.command == "summary":
         for e in events:
             files = sorted((Path(a.out) / e).glob("*.npz"))
             summarise(e, scenes[e]["hazard"], files, Path(a.out) / e / "index.csv")
+        return 0
+    if not events:
         return 0
     catalog = StacCatalog()
     for e in events:

@@ -43,5 +43,29 @@
   "sources": [
    "Bonafilia et al. (2020), Sen1Floods11, CVPR Workshops, doi:10.1109/CVPRW50498.2020.00113 (event metadata: Sen1Floods11_Metadata.geojson)"
   ]
+ },
+ "carr_2018": {
+  "hazard": "burn",
+  "event_date": "2018-07-23",
+  "event_end": "2018-08-30",
+  "description": "Carr Fire, Shasta and Trinity counties, California. Ignited 23 Jul 2018 in Whiskeytown NRA, 100% contained 30 Aug 2018; almost all of Whiskeytown's forest and chaparral burned",
+  "aoi_lonlat": [
+   -122.72,
+   40.57,
+   -122.5,
+   40.7
+  ],
+  "aoi_note": "Whiskeytown NRA around the ignition point (40.654 N, 122.624 W), including Whiskeytown Lake, which tests that water isn't mistaken for burn. South edge at 40.57 N keeps the box inside MGRS 10TEL (northing 4,490,200 m and up); at 40.56 N it straddles 10TEK and 10TEL and fits neither. Unpinned: run 'fetch_tiles.py pick carr_2018 --write'",
+  "search": {
+   "start": "2018-06-15",
+   "end": "2018-10-15"
+  },
+  "sources": [
+   "CAL FIRE incident page, https://www.fire.ca.gov/incidents/2018/7/23/carr-fire",
+   "NPS Whiskeytown, Carr Fire timeline, https://www.nps.gov/whis/carr-fire-timeline.htm"
+  ],
+  "t1": "S2A_10TEL_20180707_1_L2A",
+  "t2": "S2B_10TEL_20180831_1_L2A",
+  "choice_note": "Picked by 'fetch_tiles.py pick' (min valid 90%): MGRS-10TEL, baseline 05.00, 2018-07-07 -> 2018-08-31 (55 days), AOI valid 100.0% and 100.0%"
  }
 }

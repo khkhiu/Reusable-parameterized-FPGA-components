@@ -4,6 +4,7 @@
 |---|---|
 | `scenes.json` | The events: hazard, area of interest, search window and the pinned pre/post item IDs, with sources |
 | `fetch_tiles.py` | Finds and picks pre/post dates, cuts the AOI into 256 × 256 tile pairs, and gives a first look with the reference model |
+| `scl_check.py` | For a burn event: which SCL classes burned ground gets, to choose the burn configuration's C3 class set |
 | `tests/` | Offline tests (fake scenes, no network) |
 | `pytest.ini` | Makes `python -m pytest` list each test by name |
 | `crops/<event>/` | Output: one `.npz` per tile (not committed) and `index.csv` (committed) |
@@ -11,7 +12,7 @@
 ```
 cd data
 pip install -r requirements.txt
-python -m pytest                             # 12 tests, offline, listed by name
+python -m pytest                             # 21 tests, offline, listed by name
 python fetch_tiles.py search jolster_2019     # candidate dates and how clear the AOI is on each
 python fetch_tiles.py pick jolster_2019       # propose the best pre/post pair
 python fetch_tiles.py fetch                   # both events, about 70 tiles, a few minutes
@@ -51,6 +52,18 @@ The AOI must fit inside one Sentinel-2 scene (a 110 km MGRS tile). If it crosses
 The pinned items are all Collection 1 (processing baseline 05.00). Earth Search also has each 2019 scene as an original-processing item (`_0`, baseline 02.13). Use one processing version for both dates: the cloud estimates and the L2A offset differ between them.
 
 The Jølster post-event date is four weeks after the storm because it is the first scene that is clear across the whole tile. Run `search` to see whether 2 or 5 August is clear over the AOI itself. If so, change `t2` in `scenes.json` and fetch again.
+
+## Burn events (before R2)
+
+The pipeline has no burn configuration until R2, so `fetch` and `summary` skip burn events with a note. `search` and `pick` work: they judge a date by cloud classes only (no-data, saturated, medium/high cloud, cirrus), because whether SCL labels burned ground as cloud shadow or dark area is still open. Fires last weeks, so a burn event sets `event_end` as well as `event_date`. `t1` is before `event_date`, and `t2` is after `event_end`.
+
+```
+python fetch_tiles.py search carr_2018
+python fetch_tiles.py pick carr_2018 --write
+python scl_check.py carr_2018                  # result also saved to crops/carr_2018/scl_check.txt
+```
+
+`scl_check.py` reads B08 (averaged to 20 m), B12 and SCL over the AOI. It marks pixels with dNBR ≥ 0.27 as burned and dNBR < 0.1 as unburned (Key and Benson classes; change these with `--burned` and `--unburned`). It then tabulates each group's SCL classes and reports how many burned pixels the base invalid set would mask. Cloud also lowers NBR, so cloud classes among the "burned" pixels mean a cloudy `t2`, not burn.
 
 ## Notes
 
