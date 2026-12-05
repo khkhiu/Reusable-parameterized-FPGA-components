@@ -342,6 +342,8 @@ def find_crops(paths):
     """.npz files from a mix of files and directories (searched recursively)."""
     out = []
     for p in map(Path, paths or []):
+        if not p.exists():
+            raise SystemExit(f"--real: {p} does not exist")
         out += sorted(p.rglob("*.npz")) if p.is_dir() else [p]
     return out
  
@@ -431,12 +433,21 @@ def write_case(root, cfg_name, name, t, case, out, description):
             rows.append(f"{b[0, 0][p]},{b[0, 1][p]},{int(out['nd_valid'][0][p])},{out['nd'][0][p]}")
         (d / "nd_edges.csv").write_text("\n".join(rows) + "\n")
     return meta
- 
- 
+
+
+# Printed table. Columns: config, case, the C6 result the vector expects, changed pixels
+# (change_count), valid pixels (valid_count), and changed as a share of valid.
+ROW = "{:18s} {:24s} {:13s} {:>10} {:>8} {:>8}"
+
+
+
 def generate(root, cfg_names, case_names, real=None, quiet=False):
     root = Path(root)
     summary = []
     crops = [(p, crop_hazard(p)) for p in find_crops(real)]
+    if not quiet:
+        print(ROW.format("config", "case", "expected flag", "changed px", "valid px", "changed"))
+        print(ROW.format("-" * 18, "-" * 24, "-" * 13, "-" * 10, "-" * 8, "-" * 8))
     for cfg_name in cfg_names:
         t = CONFIGS[cfg_name]
         jobs = []
@@ -459,8 +470,8 @@ def generate(root, cfg_names, case_names, real=None, quiet=False):
             summary.append((cfg_name, name, meta))
             if not quiet:
                 e = meta["expected"]
-                print(f"{cfg_name:18s} {name:20s} {e['flag']:12s} "
-                      f"change={e['change_count']:6d} valid={e['valid_count']:6d}")
+                pct = f"{e['change_count'] / e['valid_count']:.3%}" if e["valid_count"] else "-"
+                print(ROW.format(cfg_name, name, e["flag"], e["change_count"], e["valid_count"], pct))
     write_manifest(root, summary)
     return summary
  
@@ -495,9 +506,12 @@ def main(argv=None):
                   + (f"  [needs {need}]" if need else ""))
         return 0
     summary = generate(a.out, a.configs, a.cases, a.real)
-    print(f"{len(summary)} vectors written to {a.out}")
+    print(f"\n{len(summary)} vectors written to {a.out}")
+    print("changed px / valid px: change_count / valid_count from C6. A tile is CHANGE when "
+          "changed / valid > P,\nand INSUFFICIENT when valid px < V_min (16,384 by default). "
+          "Each vector's registers are in its meta.json.")
     return 0
- 
- 
+
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -30,13 +30,14 @@ def _case_dirs(root):
     return sorted(p.parent for p in root.glob("*/*/meta.json"))
 
 
-def test_case_counts(vec):
+def test_every_config_gets_its_cases(vec):
+    """14 cases each; the minimal build skips the four that need C3 and the one that needs C2."""
     n = {c: len(list((vec / c).iterdir())) for c in mv.CONFIGS}
     assert n == {"CfgLandslide16": 14, "CfgFlood16": 14, "CfgLandslide8": 14,
-                 "CfgLandslide16Min": 9}  # Min skips the 4 C3 cases and the C2 case
+                 "CfgLandslide16Min": 9}
 
 
-def test_files_round_trip_through_model(vec):
+def test_every_file_recomputes_from_its_inputs(vec):
     """Re-read every vector from disk and recompute each stage from the inputs alone."""
     for d in _case_dirs(vec):
         meta = json.loads((d / "meta.json").read_text())
@@ -77,7 +78,7 @@ def test_files_round_trip_through_model(vec):
             (res.flag, res.change_count, res.valid_count)
 
 
-def test_file_sizes_and_hashes_match_meta(vec):
+def test_file_sizes_and_hashes_match_meta_json(vec):
     import hashlib
     for d in _case_dirs(vec):
         meta = json.loads((d / "meta.json").read_text())
@@ -93,14 +94,14 @@ def test_manifest_lists_every_vector(vec):
     assert len(man["vectors"]) == len(_case_dirs(vec))
 
 
-def test_deterministic(vec, tmp_path):
+def test_same_code_gives_the_same_bytes(vec, tmp_path):
     mv.generate(tmp_path, ["CfgLandslide8"], ["nd_edges", "random_full_range"], quiet=True)
     for case in ("nd_edges", "random_full_range"):
         for f in (tmp_path / "CfgLandslide8" / case).iterdir():
             assert f.read_bytes() == (vec / "CfgLandslide8" / case / f.name).read_bytes(), f.name
 
 
-def test_flag_coverage(vec):
+def test_every_flag_appears_for_every_config(vec):
     """Across the set, every flag appears, for every config."""
     man = json.loads((vec / "MANIFEST.json").read_text())
     for cfg in mv.CONFIGS:
@@ -109,7 +110,7 @@ def test_flag_coverage(vec):
         assert need <= flags, cfg
 
 
-def test_tie_pairs_are_exact_ties():
+def test_tie_pairs_are_exact_rounding_ties():
     for cfg in (rm.CfgLandslide16, rm.CfgLandslide8):
         pairs = mv._tie_pairs(cfg)
         assert len(pairs) == 24
@@ -119,7 +120,7 @@ def test_tie_pairs_are_exact_ties():
     assert mv._tie_pairs(rm.HcaCfg(18, rm.Dir.LOSS)) == []  # impossible at F = 16
 
 
-def test_self_check_catches_a_wrong_expectation():
+def test_self_check_rejects_a_case_that_misses_its_target():
     t = mv.CONFIGS["CfgLandslide16"]
     case = mv.case_block_change(t, np.random.default_rng(0), t.defaults(t.cfg))
     case.expect["change_count"] = 4095
@@ -127,7 +128,7 @@ def test_self_check_catches_a_wrong_expectation():
         mv.check_case("block_change", t, case, mv.run_case(t, case))
 
 
-def test_real_crop_routing(tmp_path):
+def test_real_crop_bands_routed_per_hazard_and_offsets_kept(tmp_path):
     rng = np.random.default_rng(1)
     bands = {f"B{b:02d}": rng.integers(1, 9000, (2, H, W)).astype(np.uint16) for b in (3, 4, 8)}
     np.savez(tmp_path / "pair1.npz", SCL=np.full((2, rm.LR_H, rm.LR_W), 4, np.uint8),
@@ -141,7 +142,7 @@ def test_real_crop_routing(tmp_path):
         assert json.loads((d / "meta.json").read_text())["regs_raw"]["l2a_offset"] == [1000, 0]
 
 
-def test_real_crops_go_to_their_own_hazard(tmp_path):
+def test_real_crops_only_go_to_configs_of_their_hazard(tmp_path):
     rng = np.random.default_rng(2)
     for name, hazard in (("ls", "landslide"), ("fl", "flood")):
         bands = {f"B{b:02d}": rng.integers(1, 9000, (2, H, W)).astype(np.uint16) for b in (3, 4, 8)}
