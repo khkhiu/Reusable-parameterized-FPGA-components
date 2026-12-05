@@ -14,7 +14,7 @@
 
 namespace hca {
 
-static const int SPEC_VERSION = 3;
+static const int SPEC_VERSION = 4;
 
 // 1 - TILE GEOMETRY
 // 256 x 256 pixels on a 10 m grid
