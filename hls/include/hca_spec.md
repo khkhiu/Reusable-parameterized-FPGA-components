@@ -2,6 +2,17 @@
 
 ## How the spec is split
 
+`hca_spec.h` includes the four headers below, so including it gives the whole spec. A component can include only the part it needs.
+
+| Header | Sections | Contents |
+|---|---|---|
+| `hca_types.h` | 1-3 | Tile geometry, base types, enumerations, `SPEC_VERSION` |
+| `hca_config.h` | 4 | `HcaCfg` template, inter-stage types, named configurations |
+| `hca_hazards.h` | 5 | Band routing and default registers per hazard |
+| `hca_components.h` | 6 | Component signatures (the only header that needs `hls_stream.h`) |
+
+Sections 7 and 8 (exact rules, rationale) live only in this document.
+
 ## 1. Tile geometry
 | Constant | Value | Meaning |
 |---|---|---|
