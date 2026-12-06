@@ -1,71 +1,54 @@
 """
-fetch_tiles.py: cut real Sentinel-2 L2A tile pairs for the pipeline.
+Cut real Sentinel-2 L2A tile pairs for the pipeline.
 """
 
 from __future__ import annotations
-
-import argparse
-import csv
-import hashlib
-import json
-import math
-import sys
-import warnings
+import argparse, csv, hashlib, json, math, sys, time, warnings
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import date
 from pathlib import Path
-
 import numpy as np
+import rasterio
+from rasterio.errors import RasterioIOError
+from rasterio.warp import transform_bounds
+from rasterio.windows import Window
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "model"))
 import reference_model as rm  # noqa: E402
 
-STAC_URL = "https://earth-search.aws.element84.com/v1"
-COLLECTION = "sentinel-2-l2a"
-ASSET = {3: "green", 4: "red", 8: "nir"}  # Sentinel-2 band -> Earth Search asset key
+STAC_URL, COLLECTION = "https://earth-search.aws.element84.com/v1", "sentinel-2-l2a"
+ASSET = {3: "green", 4: "red", 8: "nir"}  # Sentinel-2 band -> Earth Search asset
 SCL_ASSET = "scl"
-RES = 10  # m, the pipeline's grid
-T = rm.TILE_W  # 256
-
-HAZARDS = {  # hazard -> (config, default registers)
-    "landslide": (rm.CfgLandslide16, rm.landslide_defaults),
-    "flood": (rm.CfgFlood16, rm.flood_defaults),
-}
-
-# Hazards without a pipeline config yet (burn arrives with R2) can still be searched and picked.
-# Their dates are judged on cloud classes only: whether SCL calls burned ground dark area or cloud
-# shadow is the open question scl_check.py answers, so those classes mustn't decide which dates win.
-INVALID_CLOUD_ONLY = sum(1 << c for c in (rm.SclClass.NO_DATA, rm.SclClass.SATURATED,
-                                          rm.SclClass.CLOUD_MED, rm.SclClass.CLOUD_HIGH,
-                                          rm.SclClass.CIRRUS))
-
+RES, T = 10, rm.TILE_W  # m, px
+HAZARDS = {"landslide": (rm.CfgLandslide16, rm.landslide_defaults),  # hazard -> (config, registers)
+           "flood": (rm.CfgFlood16, rm.flood_defaults)}
+# Hazards without a config yet (burn) judge dates on cloud only: whether burned ground reads as
+# dark or shadow is what scl_check.py answers, so those classes mustn't pick the dates.
+S = rm.SclClass
+INVALID_CLOUD_ONLY = rm.class_mask(S.NO_DATA, S.SATURATED, S.CLOUD_MED, S.CLOUD_HIGH, S.CIRRUS)
+GDAL_ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", AWS_NO_SIGN_REQUEST="YES",
+                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF", GDAL_HTTP_MAX_RETRY="5",
+                GDAL_HTTP_RETRY_DELAY="2", GDAL_HTTP_CONNECTTIMEOUT="30", GDAL_HTTP_TIMEOUT="120",
+                GDAL_HTTP_MERGE_CONSECUTIVE_RANGES="YES", GDAL_HTTP_MULTIPLEX="YES",
+                GDAL_HTTP_VERSION="2", VSI_CACHE="TRUE")  # timeouts stop stalled reads hanging
+WORKERS = 8
+UNREADABLE = "requester-pays JPEG 2000 files"
 
 def search_invalid(hazard):
-    """Invalid-class mask used to judge how clear the AOI is on a candidate date."""
-    if hazard in HAZARDS:
-        cfg, defaults = HAZARDS[hazard]
-        return defaults(cfg).invalid_classes
-    return INVALID_CLOUD_ONLY
+    if hazard not in HAZARDS:
+        return INVALID_CLOUD_ONLY
+    cfg, defaults = HAZARDS[hazard]
+    return defaults(cfg).invalid_classes
 
-GDAL_ENV = dict(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", AWS_NO_SIGN_REQUEST="YES",
-                CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif,.TIF",
-                GDAL_HTTP_MAX_RETRY="5", GDAL_HTTP_RETRY_DELAY="2",
-                GDAL_HTTP_CONNECTTIMEOUT="30",  # seconds; without these a stalled
-                GDAL_HTTP_TIMEOUT="120",        # connection can hang forever
-                GDAL_HTTP_MERGE_CONSECUTIVE_RANGES="YES", GDAL_HTTP_MULTIPLEX="YES",
-                GDAL_HTTP_VERSION="2", VSI_CACHE="TRUE")
-WORKERS = 8  # parallel window downloads
-
-# catalogue
 class StacCatalog:
-    """Earth Search through pystac-client. Items are returned as plain dicts."""
-
+    """Earth Search via pystac-client; items as dicts."""
     def __init__(self, url=STAC_URL):
         from pystac_client import Client
         self.client = Client.open(url)
 
     def search(self, bbox, start, end):
-        s = self.client.search(collections=[COLLECTION], bbox=bbox,
-                               datetime=f"{start}/{end}", max_items=500)
+        s = self.client.search(collections=[COLLECTION], bbox=bbox, datetime=f"{start}/{end}", max_items=500)
         return [i.to_dict() for i in s.items()]
 
     def get(self, item_id):
@@ -74,59 +57,55 @@ class StacCatalog:
             raise KeyError(f"{item_id} not found in {COLLECTION}")
         return items[0].to_dict()
 
-
 # item helpers
-def l2a_offset(item):
-    """L2A DN offset (0 or 1000) from the band assets' own raster metadata.
+def href(item, key):
+    return item["assets"][key]["href"]
 
-    Earth Search states it per asset: reflectance = DN * scale + offset, so the
-    DN offset is -offset / scale (offset -0.1 at scale 1e-4 is 1000). Flags such
-    as earthsearch:boa_offset_applied have changed meaning over time, so they are
-    only cross-checked, never trusted.
-    """
-    vals = set()
-    for band, key in ASSET.items():
-        rb = item["assets"][key].get("raster:bands", [{}])[0]
-        vals.add(int(round(-rb.get("offset", 0.0) / rb.get("scale", 1e-4))))
+def item_date(item):
+    return item["properties"]["datetime"][:10]
+
+def baseline(item, default=None):
+    return item["properties"].get("s2:processing_baseline", default)
+
+def asset_offset(item, key):  # reflectance = DN * scale + offset, so DN offset = -offset / scale
+    rb = item["assets"][key].get("raster:bands", [{}])[0]
+    return int(round(-rb.get("offset", 0.0) / rb.get("scale", 1e-4)))
+
+def l2a_offset(item, keys=tuple(ASSET.values())):
+    """DN offset (0 or 1000) from asset metadata; the processing baseline is only cross-checked."""
+    vals = {asset_offset(item, k) for k in keys}
     if len(vals) != 1:
         raise ValueError(f"{item['id']}: bands disagree on the L2A offset: {sorted(vals)}")
     off = vals.pop()
     if off not in (0, 1000):
         raise ValueError(f"{item['id']}: unexpected L2A offset {off}")
-    pb = item["properties"].get("s2:processing_baseline")
-    if pb is not None and off != (1000 if float(pb) >= 4.0 else 0):
+    if (pb := baseline(item)) is not None and off != (1000 if float(pb) >= 4.0 else 0):
         warnings.warn(f"{item['id']}: offset {off} but processing baseline {pb}")
     return off
 
-
-def item_date(item):
-    return item["properties"]["datetime"][:10]
-
-
 def check_pair(t1, t2):
-    p1, p2 = t1["properties"], t2["properties"]
-    if p1.get("grid:code") != p2.get("grid:code"):
-        raise ValueError(f"dates are on different MGRS tiles: {p1.get('grid:code')} vs {p2.get('grid:code')}")
+    g1, g2 = (t["properties"].get("grid:code") for t in (t1, t2))
+    if g1 != g2:
+        raise ValueError(f"dates are on different MGRS tiles: {g1} vs {g2}")
     if item_date(t1) >= item_date(t2):
         raise ValueError("t1 must be before t2")
-    b1, b2 = p1.get("s2:processing_baseline"), p2.get("s2:processing_baseline")
-    if b1 != b2:
-        warnings.warn(f"processing baselines differ ({b1} vs {b2}): Sen2Cor versions and the "
-                      "SCL classifier differ between dates")
+    if baseline(t1) != baseline(t2):
+        warnings.warn(f"processing baselines differ ({baseline(t1)} vs {baseline(t2)})")
+
+def pinned_pair(scene, name, catalog):
+    if not (scene.get("t1") and scene.get("t2")):
+        raise SystemExit(f"{name}: no t1/t2 pinned. Run 'fetch_tiles.py pick {name} --write'")
+    items = catalog.get(scene["t1"]), catalog.get(scene["t2"])
+    check_pair(*items)
+    return items
 
 # geometry
 class AoiOutsideScene(ValueError):
-    """The AOI is not fully inside a scene's raster."""
+    pass
 
 def grid_for(ds10, ds20, aoi, aoi_crs="EPSG:4326"):
-    """Tile grid over the AOI, on the 10 m raster, aligned so each tile starts on
-    a 20 m pixel (2x2 blocks of 10 m pixels line up with one SCL pixel).
-
-    aoi is (minx, miny, maxx, maxy) in aoi_crs (lon/lat by default). A lon/lat box
-    reprojected to UTM grows a little, because the grids are rotated; harmless.
-    Returns (col0, row0, n_rows, n_cols) in 10 m pixel units.
-    """
-    from rasterio.warp import transform_bounds
+    """(col0, row0, n_rows, n_cols) of whole tiles over the AOI on the 10 m raster, starting on a
+    20 m pixel so SCL lines up."""
     t10, t20 = ds10.transform, ds20.transform
     if not (math.isclose(t10.a, RES) and math.isclose(t20.a, 2 * RES)):
         raise ValueError("unexpected pixel sizes")
@@ -134,104 +113,88 @@ def grid_for(ds10, ds20, aoi, aoi_crs="EPSG:4326"):
         raise ValueError("10 m and 20 m rasters don't share an origin")
     minx, miny, maxx, maxy = transform_bounds(aoi_crs, ds10.crs, *aoi, densify_pts=21)
     left, top = t10.c, t10.f
-    right, bottom = left + ds10.width * RES, top - ds10.height * RES
-    out = {"west": left - minx, "east": maxx - right, "south": bottom - miny, "north": maxy - top}
-    out = {k: v for k, v in out.items() if v > 0}
-    if out:
-        sides = ", ".join(f"{k} by {v:.0f} m" for k, v in out.items())
-        raise AoiOutsideScene(f"AOI extends past the scene edge ({sides}). Sentinel-2 tiles overlap "
-                              "their neighbours, so try 'pick', which checks every tile covering the "
-                              "AOI, or shrink the AOI")
-    col0 = math.ceil((minx - left) / RES)
-    row0 = math.ceil((top - maxy) / RES)
-    col1 = math.floor((maxx - left) / RES)
-    row1 = math.floor((top - miny) / RES)
-    col0 += col0 % 2
-    row0 += row0 % 2
-    nc, nr = (col1 - col0) // T, (row1 - row0) // T
+    over = {"west": left - minx, "east": maxx - left - ds10.width * RES,
+            "south": top - ds10.height * RES - miny, "north": maxy - top}
+    if sides := ", ".join(f"{k} by {v:.0f} m" for k, v in over.items() if v > 0):
+        raise AoiOutsideScene(f"AOI extends past the scene edge ({sides}); try 'pick' or a smaller AOI")
+    col0, row0 = (math.ceil(v / RES) for v in (minx - left, top - maxy))
+    col0, row0 = col0 + col0 % 2, row0 + row0 % 2
+    nc = (math.floor((maxx - left) / RES) - col0) // T
+    nr = (math.floor((top - miny) / RES) - row0) // T
     if nr < 1 or nc < 1:
-        raise ValueError(f"AOI is smaller than one {T} x {T} tile ({T * RES / 1000:.2f} km)")
+        raise ValueError(f"AOI is smaller than one {T} x {T} tile")
     return col0, row0, nr, nc
 
-
 def aoi_of(scene):
-    """(box, crs) of a scene's area of interest: aoi_lonlat, or aoi plus aoi_crs."""
-    if "aoi_lonlat" in scene:
-        return scene["aoi_lonlat"], "EPSG:4326"
-    return scene["aoi"], scene["aoi_crs"]
-
-
-def read_block(href, col, row, w, h):
-    import rasterio
-    from rasterio.windows import Window
-    with rasterio.Env(**GDAL_ENV), rasterio.open(href) as ds:
-        return ds.read(1, window=Window(col, row, w, h), boundless=False)
-
-def download(jobs, workers=WORKERS):
-    """Read several windows in parallel, printing a line as each finishes.
-    jobs: {key: (href, col, row, w, h)} -> {key: array}."""
-    import time
-    from concurrent.futures import ThreadPoolExecutor, as_completed
-    t0 = time.monotonic()
-    out = {}
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {ex.submit(read_block, *args): key for key, args in jobs.items()}
-        print(f"  downloading {len(jobs)} windows ...", flush=True)
-        for n, f in enumerate(as_completed(futs), 1):
-            key = futs[f]
-            out[key] = f.result()
-            d, band = key
-            label = "SCL" if band == "scl" else f"B{band:02d}"
-            mb = out[key].nbytes / 1e6
-            print(f"  [{n}/{len(jobs)}] T{d + 1} {label}: {out[key].shape[1]} x {out[key].shape[0]} px, "
-                  f"{mb:.1f} MB decoded, {time.monotonic() - t0:.0f} s elapsed", flush=True)
-    return out
-
-
+    return (scene["aoi_lonlat"], "EPSG:4326") if "aoi_lonlat" in scene else (scene["aoi"], scene["aoi_crs"])
 
 def open_pair(href10, href20):
-    import rasterio
     with rasterio.Env(**GDAL_ENV):
         return rasterio.open(href10), rasterio.open(href20)
 
+def pair_grid(scene, items, key="nir"):
+    """(grid, crs, transform) on the first item's raster, after checking all items share it."""
+    grids = []
+    for it in items:
+        ds10, ds20 = open_pair(href(it, key), href(it, SCL_ASSET))
+        with ds10, ds20:
+            if not grids:
+                grid, tr = grid_for(ds10, ds20, *aoi_of(scene)), ds10.transform
+            grids.append((ds10.crs.to_string(), tuple(ds10.transform)[:6]))
+    if len(set(grids)) > 1:
+        raise ValueError("the two dates are on different grids")
+    return grid, grids[0][0], tr
+
+def window(item, key, grid, res=RES):  # download job for the grid on a res-metre asset
+    c0, r0, nr, nc = grid
+    k = res // RES
+    return href(item, key), c0 // k, r0 // k, nc * T // k, nr * T // k
+
+def read_block(url, col, row, w, h):
+    with rasterio.Env(**GDAL_ENV), rasterio.open(url) as ds:
+        return ds.read(1, window=Window(col, row, w, h), boundless=False)
+
+def download(jobs, workers=WORKERS):
+    """{(date, band): window job} -> {(date, band): array}, read in parallel."""
+    t0, out = time.monotonic(), {}
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {ex.submit(read_block, *args): key for key, args in jobs.items()}
+        for n, f in enumerate(as_completed(futs), 1):
+            (d, band), a = futs[f], f.result()
+            out[(d, band)] = a
+            label = "SCL" if band == "scl" else f"B{band:02d}"
+            print(f"  [{n}/{len(jobs)}] T{d + 1} {label} {a.shape[1]}x{a.shape[0]}, "
+                  f"{time.monotonic() - t0:.0f} s", flush=True)
+    return out
+
 # search
+def n_unreadable(rows):
+    return sum(r.get("readable") is False for r in rows)
+
 def assess(scene, catalog, max_cloud=80.0, local=True):
-    """Candidate items for the event window, sorted by date. For each: the share of
-    hazard-valid SCL pixels inside the AOI (what matters, not tile-wide cloud), or
-    None if it wasn't checked, whether the AOI fits inside the item's scene, and
-    whether the item's files could be opened at all (some older items point to
-    requester-pays JPEG 2000 files, which need AWS credentials)."""
+    """Items in the search window, by date, each with: share of hazard-valid SCL pixels in the AOI
+    (None if unchecked), whether the AOI fits the scene, whether its files could be opened."""
     box, crs = aoi_of(scene)
     if crs != "EPSG:4326":
-        from rasterio.warp import transform_bounds
         box = transform_bounds(crs, "EPSG:4326", *box, densify_pts=21)
-    items = catalog.search(list(box), scene["search"]["start"], scene["search"]["end"])
-    items.sort(key=lambda i: (i["properties"]["datetime"], i["id"]))
-    from rasterio.errors import RasterioIOError
-    inv = search_invalid(scene["hazard"])
-    rows = []
+    items = sorted(catalog.search(list(box), scene["search"]["start"], scene["search"]["end"]),
+                   key=lambda i: (i["properties"]["datetime"], i["id"]))
+    inv, rows = search_invalid(scene["hazard"]), []
     for it in items:
-        cloud = it["properties"].get("eo:cloud_cover", float("nan"))
-        valid, inside, readable = None, None, None
-        if local and cloud <= max_cloud:
-            try:
-                ds10, ds20 = open_pair(it["assets"]["nir"]["href"], it["assets"][SCL_ASSET]["href"])
-                readable = True
-            except RasterioIOError:
-                rows.append({"item": it, "valid": None, "inside": None, "readable": False})
-                continue
-            try:
-                with ds10, ds20:
-                    c0, r0, nr, nc = grid_for(ds10, ds20, *aoi_of(scene))
-                inside = True
-            except AoiOutsideScene:
-                inside = False
-            if inside:
-                scl = read_block(it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, nc * T // 2, nr * T // 2)
-                valid = float(rm.c3_mask_full(scl, np.full_like(scl, rm.SclClass.VEGETATION), inv).mean())
-        rows.append({"item": it, "valid": valid, "inside": inside, "readable": readable})
+        rows.append(row := {"item": it, "valid": None, "inside": None, "readable": None})
+        if not (local and it["properties"].get("eo:cloud_cover", math.nan) <= max_cloud):
+            continue
+        try:
+            grid, _, _ = pair_grid(scene, [it])
+        except RasterioIOError:
+            row["readable"] = False
+            continue
+        except AoiOutsideScene:
+            row.update(readable=True, inside=False)
+            continue
+        scl = read_block(*window(it, SCL_ASSET, grid, 2 * RES))
+        row.update(readable=True, inside=True, valid=float(rm.c3_mask_full(scl, S.VEGETATION, inv).mean()))
     return rows
-
 
 def cmd_search(scene, name, catalog, max_cloud=80.0, local=True):
     rows = assess(scene, catalog, max_cloud, local)
@@ -241,144 +204,97 @@ def cmd_search(scene, name, catalog, max_cloud=80.0, local=True):
     print(f"{'id':28s} {'date':10s} {'base':6s} {'tile cloud':>10s} {'AOI valid':>9s}")
     marked = False
     for r in rows:
-        it, p = r["item"], r["item"]["properties"]
-        valid = ("not readable" if r.get("readable") is False else
-                 "AOI not inside" if r["inside"] is False else
-                 "-" if r["valid"] is None else f"{r['valid']:.1%}")
-        mark = ""
-        if not marked and item_date(it) > end:
-            mark, marked = "  <- first image after the event", True
-        print(f"{it['id']:28s} {item_date(it):10s} {p.get('s2:processing_baseline', '?'):6s} "
-              f"{p.get('eo:cloud_cover', float('nan')):10.1f} {valid:>9s}{mark}")
-    n_bad = sum(1 for r in rows if r.get("readable") is False)
-    if n_bad:
-        print(f"{n_bad} item(s) not readable: they point to requester-pays JPEG 2000 files "
-              "(needs AWS credentials), so pick skips them")
+        it = r["item"]
+        valid = ("not readable" if r["readable"] is False else "AOI not inside" if r["inside"] is False
+                 else "-" if r["valid"] is None else f"{r['valid']:.1%}")
+        mark = "  <- first image after the event" if not marked and item_date(it) > end else ""
+        marked = marked or bool(mark)
+        print(f"{it['id']:28s} {item_date(it):10s} {baseline(it, '?'):6s} "
+              f"{it['properties'].get('eo:cloud_cover', math.nan):10.1f} {valid:>9s}{mark}")
+    if n := n_unreadable(rows):
+        print(f"{n} item(s) not readable ({UNREADABLE}, need AWS credentials); pick skips them")
     return rows
-
 
 # pick
 def choose_pair(rows, event_date, min_valid=0.9, event_end=None):
-    """Best (t1, t2) from assessed rows, or raise with the reason.
-
-    Both images must be on the same MGRS tile and processing baseline, contain the
-    whole AOI and have at least min_valid of the AOI hazard-valid. t1 is strictly
-    before the event date and t2 strictly after event_end (default: the event date;
-    an image taken on that day may predate the event). Events that last weeks, such
-    as fires, set event_end so t2 isn't caught mid-event. Within each (tile, baseline) group the latest good t1
-    and earliest good t2 are taken, to keep seasonal change out. Across groups the
-    newest baseline wins, then the shortest gap.
-    """
-    from datetime import date
+    """Best (t1, t2, gap, grid, baseline), or raise with the reason. Same tile and baseline, whole AOI
+    inside, >= min_valid valid; t1 before event_date, t2 after event_end (default event_date).
+    Per group: latest t1, earliest t2. Across groups: newest baseline, then shortest gap."""
     groups = {}
     for r in rows:
         if r["inside"] and r["valid"] is not None:
-            p = r["item"]["properties"]
-            groups.setdefault((p.get("grid:code"), p.get("s2:processing_baseline", "")), []).append(r)
+            groups.setdefault((r["item"]["properties"].get("grid:code"), baseline(r["item"], "")), []).append(r)
     if not groups:
-        n_bad = sum(1 for r in rows if r.get("readable") is False)
-        why = (f" ({n_bad} of {len(rows)} images could not be opened: older items can point to "
-               "requester-pays JPEG 2000 files)" if n_bad else "")
-        raise ValueError(f"no readable image contains the whole AOI{why}. Widen the search "
-                         "window, or choose an event from a period with free COG items")
-    best, near_misses = None, []
+        why = f" ({n} of {len(rows)} images could not be opened: {UNREADABLE})" if (n := n_unreadable(rows)) else ""
+        raise ValueError(f"no readable image contains the whole AOI{why}. Widen the search window")
+    best, misses = None, []
     for (grid, base), rs in groups.items():
         pre = [r for r in rs if item_date(r["item"]) < event_date]
         post = [r for r in rs if item_date(r["item"]) > (event_end or event_date)]
-        good_pre = [r for r in pre if r["valid"] >= min_valid]
-        good_post = [r for r in post if r["valid"] >= min_valid]
+        good_pre, good_post = ([r for r in s if r["valid"] >= min_valid] for s in (pre, post))
         if not (good_pre and good_post):
             for side, cand in (("before", pre), ("after", post)):
                 if cand:
                     c = max(cand, key=lambda r: r["valid"])
-                    near_misses.append(f"{grid} baseline {base}: clearest {side} the event is "
-                                       f"{c['item']['id']} at {c['valid']:.1%}")
+                    misses.append(f"{grid} baseline {base}: clearest {side} the event is {c['item']['id']} at {c['valid']:.1%}")
             continue
         t1 = max(good_pre, key=lambda r: item_date(r["item"]))
         t2 = min(good_post, key=lambda r: item_date(r["item"]))
         gap = (date.fromisoformat(item_date(t2["item"])) - date.fromisoformat(item_date(t1["item"]))).days
-        key = (float(base or 0), -gap)
-        if best is None or key > best[0]:
-            best = (key, t1, t2, gap, grid, base)
+        if best is None or (float(base or 0), -gap) > best[0]:
+            best = ((float(base or 0), -gap), t1, t2, gap, grid, base)
     if best is None:
-        raise ValueError(f"no pair reaches {min_valid:.0%} valid AOI on both dates; "
-                         + "; ".join(near_misses) + ". Widen the search window or lower --min-valid")
-    _, t1, t2, gap, grid, base = best
-    return t1, t2, gap, grid, base
+        raise ValueError(f"no pair reaches {min_valid:.0%} valid AOI on both dates; " + "; ".join(misses)
+                         + ". Widen the search window or lower --min-valid")
+    return best[1:]
 
 def cmd_pick(scene, name, catalog, scenes_path=None, min_valid=0.9, max_cloud=80.0):
-    """Propose a pre/post pair for the event; with scenes_path, pin it in scenes.json."""
-    rows = assess(scene, catalog, max_cloud, local=True)
+    """Propose a pre/post pair; with scenes_path, pin it in scenes.json."""
+    rows = assess(scene, catalog, max_cloud)
     win = f"{scene['search']['start']} to {scene['search']['end']}"
-    print(f"{name}: searched {win}, {len(rows)} images, event {scene['event_date']}")
     try:
-        t1, t2, gap, grid, base = choose_pair(rows, scene["event_date"], min_valid,
-                                              scene.get("event_end"))
+        t1, t2, gap, grid, base = choose_pair(rows, scene["event_date"], min_valid, scene.get("event_end"))
     except ValueError as e:
-        msg = str(e).replace("; ", "\n  ").replace(". Widen", ".\nWiden")
-        raise SystemExit(f"{name}: {msg}\n(search window in scenes.json: {win})")
+        raise SystemExit(f"{name}: {str(e).replace('; ', chr(10) + '  ')}\n(search window: {win})")
     i1, i2 = t1["item"], t2["item"]
     note = (f"Picked by 'fetch_tiles.py pick' (min valid {min_valid:.0%}): {grid}, baseline {base}, "
-            f"{item_date(i1)} -> {item_date(i2)} ({gap} days), AOI valid {t1['valid']:.1%} and "
-            f"{t2['valid']:.1%}")
+            f"{item_date(i1)} -> {item_date(i2)} ({gap} days), AOI valid {t1['valid']:.1%} and {t2['valid']:.1%}")
     print(f"{name}: t1 {i1['id']}  t2 {i2['id']}\n  {note}")
     if (scene.get("t1"), scene.get("t2")) not in ((None, None), (i1["id"], i2["id"])):
         print(f"  currently pinned: {scene.get('t1')}  {scene.get('t2')}")
     if scenes_path:
         scenes = json.loads(Path(scenes_path).read_text())
-        scenes[name].update({"t1": i1["id"], "t2": i2["id"], "choice_note": note})
+        scenes[name].update(t1=i1["id"], t2=i2["id"], choice_note=note)
         Path(scenes_path).write_text(json.dumps(scenes, indent=1, ensure_ascii=False) + "\n")
-        print(f"  pinned in {scenes_path}")
     return i1["id"], i2["id"]
-
 
 # fetch
 def cmd_fetch(scene, name, catalog, out_root):
-    if not (scene.get("t1") and scene.get("t2")):
-        raise SystemExit(f"{name}: no t1/t2 pinned in scenes.json. Run 'fetch_tiles.py pick {name} --write'")
-    t1, t2 = catalog.get(scene["t1"]), catalog.get(scene["t2"])
-    check_pair(t1, t2)
+    t1, t2 = pinned_pair(scene, name, catalog)
     offs = [l2a_offset(t1), l2a_offset(t2)]
-    ds10, ds20 = open_pair(t1["assets"]["nir"]["href"], t1["assets"][SCL_ASSET]["href"])
-    with ds10, ds20:
-        c0, r0, nr, nc = grid_for(ds10, ds20, *aoi_of(scene))
-        crs, tr = ds10.crs.to_string(), ds10.transform
-    for other in (t2,):  # same MGRS tile should mean same grid; make sure
-        o10, o20 = open_pair(other["assets"]["nir"]["href"], other["assets"][SCL_ASSET]["href"])
-        with o10, o20:
-            if o10.crs.to_string() != crs or tuple(o10.transform)[:6] != tuple(tr)[:6]:
-                raise ValueError("the two dates are on different grids")
-    W, H = nc * T, nr * T
-    print(f"{name}: {nr} x {nc} tiles of {T} x {T}, origin col {c0} row {r0} of {crs}, "
-          f"offsets {offs}")
+    grid, crs, tr = pair_grid(scene, (t1, t2))
+    c0, r0, nr, nc = grid
+    print(f"{name}: {nr} x {nc} tiles, origin col {c0} row {r0} of {crs}, offsets {offs}")
     jobs = {}
     for d, it in enumerate((t1, t2)):
-        for band, key in ASSET.items():
-            jobs[(d, band)] = (it["assets"][key]["href"], c0, r0, W, H)
-        jobs[(d, "scl")] = (it["assets"][SCL_ASSET]["href"], c0 // 2, r0 // 2, W // 2, H // 2)
+        jobs.update({(d, b): window(it, key, grid) for b, key in ASSET.items()})
+        jobs[(d, "scl")] = window(it, SCL_ASSET, grid, 2 * RES)
     blocks = download(jobs)
-    out = Path(out_root) / name
-    out.mkdir(parents=True, exist_ok=True)
+    cut = lambda band, r, c, n=T: np.stack([blocks[(d, band)][r * n:(r + 1) * n, c * n:(c + 1) * n]
+                                            for d in (0, 1)])
+    (out := Path(out_root) / name).mkdir(parents=True, exist_ok=True)
     files = []
     for r in range(nr):
         for c in range(nc):
-            ys, xs = slice(r * T, (r + 1) * T), slice(c * T, (c + 1) * T)
-            ys2, xs2 = slice(r * T // 2, (r + 1) * T // 2), slice(c * T // 2, (c + 1) * T // 2)
-            arrays = {f"B{b:02d}": np.stack([blocks[(d, b)][ys, xs] for d in (0, 1)]).astype(np.uint16)
-                      for b in ASSET}
-            arrays["SCL"] = np.stack([blocks[(d, "scl")][ys2, xs2] for d in (0, 1)]).astype(np.uint8)
-            arrays["l2a_offset"] = np.array(offs, np.int32)
             col, row = c0 + c * T, r0 + r * T
             meta = {"event": name, "hazard": scene["hazard"], "tile_row": r, "tile_col": c,
                     "items": [t1["id"], t2["id"]], "dates": [item_date(t1), item_date(t2)],
-                    "processing_baseline": [t1["properties"].get("s2:processing_baseline"),
-                                            t2["properties"].get("s2:processing_baseline")],
-                    "crs": crs, "pixel_col": col, "pixel_row": row,
-                    "ul_xy": [tr.c + col * RES, tr.f - row * RES], "res_m": RES}
-            arrays["meta"] = np.array(json.dumps(meta))
-            f = out / f"{name}_r{r}_c{c}.npz"
-            np.savez_compressed(f, **arrays)
-            files.append(f)
+                    "processing_baseline": [baseline(t1), baseline(t2)], "crs": crs,
+                    "pixel_col": col, "pixel_row": row, "ul_xy": [tr.c + col * RES, tr.f - row * RES], "res_m": RES}
+            files.append(f := out / f"{name}_r{r}_c{c}.npz")
+            np.savez_compressed(f, **{f"B{b:02d}": cut(b, r, c).astype(np.uint16) for b in ASSET},
+                                SCL=cut("scl", r, c, T // 2).astype(np.uint8),
+                                l2a_offset=np.array(offs, np.int32), meta=np.array(json.dumps(meta)))
     summarise(name, scene["hazard"], files, out / "index.csv")
     return files
 
@@ -389,27 +305,18 @@ def crop_sha256(z):
         h.update(np.ascontiguousarray(z[k]).tobytes())
     return h.hexdigest()
 
-
 def summarise(name, hazard, files, index_path):
-    """Run the reference model on every crop with the hazard's default registers."""
-    cfg, defaults = HAZARDS[hazard]
-    route = rm.ROUTE_LANDSLIDE if hazard == "landslide" else rm.ROUTE_FLOOD
-    rows = []
+    """Reference model on every crop with the hazard's default registers -> index.csv."""
+    cfg, rows = HAZARDS[hazard][0], []
     for f in sorted(files):
         z = np.load(f)
-        regs = defaults(cfg)
-        regs.l2a_offset = [int(v) for v in z["l2a_offset"]]
-        dn = np.stack([[z[f"B{route[0]:02d}"][d], z[f"B{route[1]:02d}"][d]] for d in (0, 1)])
-        res = rm.run_pipeline(cfg, regs, dn, z["SCL"])
-        ok = [float(rm.c3_mask_full(rm.u_upsample_scl(z["SCL"][d]),
-                                    np.full((T, T), rm.SclClass.VEGETATION), regs.invalid_classes).mean())
-              for d in (0, 1)]
+        dn, scl, regs = rm.crop_inputs(z, cfg, hazard)
+        t = rm.run_pipeline(cfg, regs, dn, scl)["tile"]
+        ok = [rm.c3_mask_full(rm.u_upsample_scl(s), S.VEGETATION, regs.invalid_classes).mean() for s in scl]
         meta = json.loads(str(z["meta"]))
-        t = res["tile"]
         rows.append({"file": f.name, "row": meta["tile_row"], "col": meta["tile_col"],
-                     "valid_t1": f"{ok[0]:.3f}", "valid_t2": f"{ok[1]:.3f}",
-                     "flag": rm.TileFlag(t.flag).name, "change_count": t.change_count,
-                     "valid_count": t.valid_count,
+                     "valid_t1": f"{ok[0]:.3f}", "valid_t2": f"{ok[1]:.3f}", "flag": rm.TileFlag(t.flag).name,
+                     "change_count": t.change_count, "valid_count": t.valid_count,
                      "change_frac": f"{t.change_count / t.valid_count:.4f}" if t.valid_count else "",
                      "sha256": crop_sha256(z)})
     with open(index_path, "w", newline="") as fh:
@@ -417,47 +324,33 @@ def summarise(name, hazard, files, index_path):
         w.writeheader()
         w.writerows(rows)
     flags = [r["flag"] for r in rows]
-    print(f"{name}: {len(rows)} tiles: " + ", ".join(f"{k} {flags.count(k)}" for k in
-                                                    ("CHANGE", "NO_CHANGE", "INSUFFICIENT")))
-    for r in rows:
-        if r["flag"] == "CHANGE":
-            print(f"  r{r['row']} c{r['col']}: change {r['change_count']} of {r['valid_count']} valid")
+    print(f"{name}: {len(rows)} tiles: " + ", ".join(f"{k} {flags.count(k)}" for k in rm.TileFlag.__members__))
     return rows
 
-
-# CLI
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("command", choices=["search", "pick", "fetch", "summary"])
-    ap.add_argument("events", nargs="*", help="event names in scenes.json (default: all)")
+    ap.add_argument("events", nargs="*", help="events in scenes.json (default: all)")
     ap.add_argument("--scenes", default=str(HERE / "scenes.json"))
     ap.add_argument("--out", default=str(HERE / "crops"))
-    ap.add_argument("--max-cloud", type=float, default=80.0,
-                    help="search: skip the AOI check for items cloudier than this (tile-wide %%)")
+    ap.add_argument("--max-cloud", type=float, default=80.0, help="search: skip AOI check above this tile cloud %%")
     ap.add_argument("--no-local", action="store_true", help="search: skip the AOI check")
-    ap.add_argument("--min-valid", type=float, default=0.9,
-                    help="pick: least share of the AOI that must be valid on each date (default 0.9)")
-    ap.add_argument("--write", action="store_true", help="pick: pin the chosen pair in scenes.json")
+    ap.add_argument("--min-valid", type=float, default=0.9, help="pick: least valid share of the AOI per date")
+    ap.add_argument("--write", action="store_true", help="pick: pin the pair in scenes.json")
     a = ap.parse_args(argv)
     scenes = json.loads(Path(a.scenes).read_text())
     events = a.events or list(scenes)
-    for e in events:
-        if e not in scenes:
-            ap.error(f"unknown event {e}; known: {', '.join(scenes)}")
+    if unknown := [e for e in events if e not in scenes]:
+        ap.error(f"unknown event {unknown[0]}; known: {', '.join(scenes)}")
     if a.command in ("fetch", "summary"):
-        skip = [e for e in events if scenes[e]["hazard"] not in HAZARDS]
-        for e in skip:
-            print(f"{e}: skipped, no pipeline config for hazard '{scenes[e]['hazard']}' yet "
-                  "(burn arrives with R2; for now use scl_check.py)")
-        events = [e for e in events if e not in skip]
+        for e in [e for e in events if scenes[e]["hazard"] not in HAZARDS]:
+            print(f"{e}: skipped, no pipeline config for '{scenes[e]['hazard']}' yet (use scl_check.py)")
+        events = [e for e in events if scenes[e]["hazard"] in HAZARDS]
     if a.command == "summary":
         for e in events:
-            files = sorted((Path(a.out) / e).glob("*.npz"))
-            summarise(e, scenes[e]["hazard"], files, Path(a.out) / e / "index.csv")
+            summarise(e, scenes[e]["hazard"], sorted((Path(a.out) / e).glob("*.npz")), Path(a.out) / e / "index.csv")
         return 0
-    if not events:
-        return 0
-    catalog = StacCatalog()
+    catalog = StacCatalog() if events else None
     for e in events:
         if a.command == "search":
             cmd_search(scenes[e], e, catalog, a.max_cloud, not a.no_local)
@@ -466,7 +359,6 @@ def main(argv=None):
         else:
             cmd_fetch(scenes[e], e, catalog, a.out)
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
