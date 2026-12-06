@@ -1,6 +1,6 @@
 {"items": ["S2A_10TEL_20180707_1_L2A", "S2B_10TEL_20180831_1_L2A"], "dates": ["2018-07-07", "2018-08-31"], "offsets": [1000, 1000], "size_20m": [640, 896]}
 
-dNBR computable: 514153 px; burned (dNBR >= 0.27): 436262; unburned (dNBR < 0.1): 58841
+dNBR computable: 514153 px; burned (>= 0.27): 436262; unburned (< 0.1): 58841
 
 SCL class               burned @t2  burned @t1  unburned @t2
  0 NO_DATA           *       0.0%        0.0%          0.0%
@@ -16,6 +16,6 @@ SCL class               burned @t2  burned @t1  unburned @t2
 10 CIRRUS            *       0.0%        0.0%          0.0%
 11 SNOW                      0.0%        0.0%          0.0%
 
-* in the base invalid set (no-data, saturated, cloud shadow, medium/high cloud, cirrus)
+* in the base invalid set
 Burned pixels the base set would mask on t2: 0.0%
-12% are labelled dark area; keep dark area valid for burn (it is not in the base set, so the default already does).
+12% are labelled dark area: keep it valid for burn (the default does).

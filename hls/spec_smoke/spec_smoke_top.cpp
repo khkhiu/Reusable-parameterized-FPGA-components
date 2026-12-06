@@ -1,20 +1,13 @@
-// spec_smoke_top.cpp: one-off check that Vitis HLS accepts hca_spec.h v3.
-// What it exercises:
-// - every inter-stage struct (band_px_t, nd_px_t, chg_px_t, mask_px_t, tile_result_t) on hls::stream inside DATAFLOW;
-// - nested types of a template config (typename Cfg::...);
-// - delta_t / thr_t / frac_t arithmetic;
-// - a const gain_t[2][2] array argument (the C2 signature) on s_axilite;
-// - the one-element result stream leaving the dataflow region.
-
-#include "hca_spec.h"
+// spec_smoke_top.cpp: one-off check that Vitis HLS accepts the spec headers: every
+// inter-stage struct on hls::stream in DATAFLOW, nested template types, delta_t / thr_t /
+// frac_t arithmetic, a const gain_t[2][2] on s_axilite, and the one-element result stream.
+#include "spec_smoke.h"
 
 using namespace hca;
-typedef CfgLandslide16 C;
 
-static void s_pack(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1,
-                   hls::stream<dn_t> &a2, hls::stream<dn_t> &b2,
-                   l2a_off_t off1, l2a_off_t off2, const gain_t gain[2][2],
-                   hls::stream<C::band_px_t> &out) {
+static void s_pack(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1, hls::stream<dn_t> &a2,
+                   hls::stream<dn_t> &b2, l2a_off_t off1, l2a_off_t off2,
+                   const gain_t gain[2][2], hls::stream<C::band_px_t> &out) {
 pack_loop:
     for (int i = 0; i < TILE_PIX; i++) {
 #pragma HLS PIPELINE II=1
@@ -39,29 +32,27 @@ nd_loop:
         C::band_px_t p = in.read();
         C::nd_px_t q;
         for (int d = 0; d < 2; d++) {
-            q.nd[d]    = (p.b[d][SLOT_A] > p.b[d][SLOT_B]) ? C::nd_t(0.5) : C::nd_t(-0.5);
+            q.nd[d] = (p.b[d][SLOT_A] > p.b[d][SLOT_B]) ? C::nd_t(0.5) : C::nd_t(-0.5);
             q.valid[d] = !p.nodata[d];
         }
         out.write(q);
     }
 }
 
-static void s_chg(hls::stream<C::nd_px_t> &in, C::thr_t T,
-                  hls::stream<C::chg_px_t> &out) {
+static void s_chg(hls::stream<C::nd_px_t> &in, C::thr_t T, hls::stream<C::chg_px_t> &out) {
 chg_loop:
     for (int i = 0; i < TILE_PIX; i++) {
 #pragma HLS PIPELINE II=1
         C::nd_px_t q = in.read();
         C::delta_t delta = (C::delta_t)q.nd[T2] - (C::delta_t)q.nd[T1];
         C::chg_px_t c;
-        c.valid  = q.valid[T1] && q.valid[T2];
+        c.valid = q.valid[T1] && q.valid[T2];
         c.change = c.valid && (delta < -(C::delta_t)T);
         out.write(c);
     }
 }
 
-static void s_mask(hls::stream<scl_t> &scl, clsmask_t inv,
-                   hls::stream<C::mask_px_t> &out) {
+static void s_mask(hls::stream<scl_t> &scl, clsmask_t inv, hls::stream<C::mask_px_t> &out) {
 mask_loop:
     for (int i = 0; i < TILE_PIX; i++) {
 #pragma HLS PIPELINE II=1
@@ -79,35 +70,33 @@ tile_loop:
     for (int i = 0; i < TILE_PIX; i++) {
 #pragma HLS PIPELINE II=1
         C::chg_px_t c = chg.read();
-        C::mask_px_t m = mask.read();
+        C::mask_px_t m = mask.read(); // read every cycle: no short-circuit on the stream
         bool v = c.valid && m.valid;
         vc += v;
         cc += (c.change && v);
     }
     C::tile_result_t r;
     r.change_count = cc;
-    r.valid_count  = vc;
-    ap_uint<34> lhs = (ap_uint<34>)cc << 16;
-    ap_uint<34> rhs = (ap_uint<34>)P.range() * vc;
-    r.flag = (vc < V_min) ? FLAG_INSUFFICIENT : (lhs > rhs) ? FLAG_CHANGE : FLAG_NO_CHANGE;
+    r.valid_count = vc;
+    bool over = ((ap_uint<34>)cc << 16) > (ap_uint<34>)P.range() * vc;
+    r.flag = (vc < V_min) ? FLAG_INSUFFICIENT : over ? FLAG_CHANGE : FLAG_NO_CHANGE;
     res.write(r);
 }
 
-static void spec_smoke_core(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1,
-                            hls::stream<dn_t> &a2, hls::stream<dn_t> &b2,
-                            hls::stream<scl_t> &scl,
+static void spec_smoke_core(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1, hls::stream<dn_t> &a2,
+                            hls::stream<dn_t> &b2, hls::stream<scl_t> &scl,
                             l2a_off_t off1, l2a_off_t off2, const gain_t gain[2][2],
                             clsmask_t inv, C::thr_t T, frac_t P, cnt_t V_min,
                             hls::stream<C::tile_result_t> &res) {
 #pragma HLS DATAFLOW
     hls::stream<C::band_px_t> s_band("s_band");
-    hls::stream<C::nd_px_t>   s_ndv("s_ndv");
-    hls::stream<C::chg_px_t>  s_c("s_c");
+    hls::stream<C::nd_px_t> s_ndv("s_ndv");
+    hls::stream<C::chg_px_t> s_c("s_c");
     hls::stream<C::mask_px_t> s_m("s_m");
 #pragma HLS STREAM variable=s_band depth=2
-#pragma HLS STREAM variable=s_ndv  depth=2
-#pragma HLS STREAM variable=s_c    depth=2
-#pragma HLS STREAM variable=s_m    depth=64    
+#pragma HLS STREAM variable=s_ndv depth=2
+#pragma HLS STREAM variable=s_c depth=2
+#pragma HLS STREAM variable=s_m depth=64
     s_pack(a1, b1, a2, b2, off1, off2, gain, s_band);
     s_nd(s_band, s_ndv);
     s_chg(s_ndv, T, s_c);
@@ -115,9 +104,8 @@ static void spec_smoke_core(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1,
     s_tile(s_c, s_m, P, V_min, res);
 }
 
-void spec_smoke_top(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1,
-                    hls::stream<dn_t> &a2, hls::stream<dn_t> &b2,
-                    hls::stream<scl_t> &scl,
+void spec_smoke_top(hls::stream<dn_t> &a1, hls::stream<dn_t> &b1, hls::stream<dn_t> &a2,
+                    hls::stream<dn_t> &b2, hls::stream<scl_t> &scl,
                     l2a_off_t off1, l2a_off_t off2, const gain_t gain[2][2],
                     clsmask_t inv, C::thr_t T, frac_t P, cnt_t V_min,
                     flag_t *flag, cnt_t *change_count, cnt_t *valid_count) {
