@@ -1,0 +1,16 @@
+# GitHub language statistics (Linguist)
+#
+# The accelerator itself is the HLS C++ under hls/. The Python is host-side
+# tooling: the Sentinel-2 tile fetching pipeline and the pytest suites.
+# These are kept out of the language bar so it reflects the hardware.
+# The golden reference model (model/reference_model.py, model/make_vectors.py)
+# stays counted, since it is part of how the components are verified.
+#
+# This only changes the language bar. Files are still tracked, searchable
+# and shown normally on GitHub.
+
+# Data acquisition pipeline (fetch_tiles, scl_check) and its tests
+data/** linguist-detectable=false
+
+# Python test suites for the reference model
+model/tests/** linguist-detectable=false
