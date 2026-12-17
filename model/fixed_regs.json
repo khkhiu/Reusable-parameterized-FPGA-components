@@ -1,0 +1,5 @@
+{
+ "source": "fit_harmonise.py on 25 crops of jolster_2019",
+ "gain": [[15671, 15396], [17130, 17436]],
+ "offset": [[-58, -19], [58, 19]]
+}
