@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# run_hls.sh: C-sim, C synthesis, co-sim and Vivado implementation of the whole pipeline or of
+# one component, through the config-file flow (v++ and vitis-run).
+#
+# Use this on Vitis 2025.2. Its Tcl flow (run_top.tcl, run_unit.tcl) leaves the design files
+# out of C-sim, which then fails to link with "undefined symbol: top_a".
+#
+# Settings (environment variables):
+#   VARIANT  a (default): every register on AXI4-Lite
+#            b: every register a compile-time constant. CfgLandslide16 only
+#            c: as b, with C1-C6 fused into one loop
+#   UNIT     u, c1, c2, c3, c4, c5 or c6: run that component instead of a whole pipeline
+#   CFG      named configuration from hca_config.h, default CfgLandslide16
+#   ND_PIPE  optional, overrides the config's ND_PIPE: C4's divider, 0, 1 or 2 (see c4_nd.h)
+#   CLK      clock period in ns, default 6.67
+#   CASES    optional, comma-separated case names; default every case of the config
+#   SYN      0 to stop after C-sim (default 1)
+#   COSIM    1 to add C/RTL co-simulation (default 0; slow, so use CASES to pick a few)
+#   IMPL     1 to add Vivado synthesis, place and route (default 0)
+#
+# Examples, from anywhere:
+#   UNIT=c2 bash hls/run_hls.sh
+#   SYN=0 bash hls/run_hls.sh                                         # C-sim only
+#   COSIM=1 IMPL=1 CASES=block_change,all_cloud_t2,harmonise_random bash hls/run_hls.sh
+#   VARIANT=c ND_PIPE=2 COSIM=1 IMPL=1 bash hls/run_hls.sh
+#
+# Before running:
+#   source /tools/Xilinx/2025.2/Vitis/settings64.sh
+#   (cd model && python make_vectors.py && python make_fixed_regs.py)
+#
+# Keep harmonise_random in any co-sim of variant a: it is the only case from make_vectors.py
+# that can catch crossed registers. Co-sim of b and c always runs fixed_regs, the one case
+# that uses the constants built into the RTL; CASES applies to its C-sim only.
+#
+# Output goes to hls/build/<name>/ and the log to hls/build/logs/<name>.log. Each run deletes
+# the previous build of the same name, so give COSIM and IMPL together. With IMPL=1, the
+# resources and timing also go into results/impl.csv, one row per build name.
+
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+vec="$(cd "$here/.." && pwd)/vectors"
+
+die() { echo "run_hls.sh: $*" >&2; exit 1; }
+
+unit="${UNIT:-}"
+var="${VARIANT:-a}"
+cfg="${CFG:-CfgLandslide16}"
+ndp="${ND_PIPE:-}"
+clk="${CLK:-6.67}"
+cases="${CASES:-}"
+
+[ -n "$unit" ] && [ -n "${VARIANT:-}" ] && die "set UNIT or VARIANT, not both"
+# These three go into the name of the build folder, which is deleted and remade below.
+[[ "$cfg" =~ ^[A-Za-z0-9_]+$ ]] || die "CFG must be a configuration name, got '$cfg'"
+[[ "$ndp" =~ ^[0-9]*$ ]] || die "ND_PIPE must be a whole number, got '$ndp'"
+[[ "$clk" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "CLK must be a clock period in ns, got '$clk'"
+[ -d "$vec/$cfg" ] || die "no vectors in $vec/$cfg. Run: (cd model && python make_vectors.py)"
+for t in vitis-run v++; do
+    command -v "$t" >/dev/null || die "$t is not on PATH. Source Vitis's settings64.sh first"
+done
+
+flags="-std=c++14 -I$here/include -I$here/components -I$here/units -I$here/top -DHCA_CFG=$cfg"
+[ -n "$ndp" ] && flags="$flags -DHCA_ND_PIPE=$ndp"
+upsampler="$here/components/u_upsample_scl.cpp"
+argv="$vec${cases:+ $cases}"
+argv_cosim="$argv"
+
+if [ -n "$unit" ]; then
+    top="${unit}_top"
+    design=("$here/units/$unit/${unit}_top.cpp")
+    tb="$here/units/$unit/${unit}_tb.cpp"
+    label="${unit^^}"
+    name="${unit}_$cfg"
+    case "$unit" in
+        u|c3) design+=("$upsampler") ;;
+        c1|c2|c4|c5|c6) ;;
+        *) die "UNIT must be u or c1 to c6, got '$unit'" ;;
+    esac
+else
+    top="top_$var"
+    design=("$here/top/top_$var.cpp" "$upsampler")
+    label="TOP_${var^^}"
+    name="top_${var}_$cfg"
+    case "$var" in
+        a) tb="$here/top/top_tb.cpp" ;;
+        b|c) tb="$here/top/top_const_tb.cpp"
+           [ -f "$vec/$cfg/fixed_regs.h" ] || die "$vec/$cfg/fixed_regs.h not found. Variant $var needs CFG=CfgLandslide16 and: (cd model && python make_fixed_regs.py)"
+           flags="$flags -I$vec/$cfg -DHCA_VARIANT=$var"
+           argv_cosim="$vec fixed_regs" ;;
+        *) die "VARIANT must be a, b or c, got '$var'" ;;
+    esac
+fi
+name="$name${ndp:+_p$ndp}_${clk/./p}ns"
+
+mkdir -p "$here/build/logs"
+cd "$here/build" || exit 1   # the tools also write files to the current folder
+log="logs/$name.log"
+rm -rf "./$name"
+mkdir "$name"
+: > "$log"
+
+conf="$name/hls_config.cfg"
+{
+    echo "part=xck26-sfvc784-2LV-c"
+    echo
+    echo "[hls]"
+    echo "flow_target=vivado"
+    echo "clock=$clk"
+    echo "syn.top=$top"
+    for f in "${design[@]}"; do
+        echo "syn.file=$f"
+        echo "syn.file_cflags=$f,$flags"
+    done
+    echo "tb.file=$tb"
+    echo "tb.file_cflags=$tb,$flags"
+    echo "csim.argv=$argv"
+    echo "cosim.argv=$argv_cosim"
+    echo "# no auto-rewind (HLS 200-656 deadlock risk)"
+    echo "syn.compile.enable_auto_rewind=false"
+    echo "vivado.flow=impl"
+    echo "vivado.rtl=verilog"
+} > "$conf"
+
+# The resources and timing that Vivado printed, as one row of results/impl.csv. BRAM counts
+# 18 Kb halves; path_ns is the longest path after routing, at this target clock.
+record() {
+    local csv="$here/../results/impl.csv" row
+    row="$(awk -v name="$name" -v clk="$clk" '
+        /Post-Implementation Resource usage/ { on = 1 }
+        on && /^(LUT|FF|DSP|BRAM|SRL|CLB):/  { sub(":", "", $1); v[$1] = $2 }
+        on && /CP achieved post-implementation:/ { cp = $NF }
+        on && /^Timing /                     { met = ($2 == "met") ? "yes" : "no" }
+        END { if (on) print name "," clk "," v["LUT"] "," v["FF"] "," v["DSP"] "," v["BRAM"] "," v["SRL"] "," v["CLB"] "," cp "," met }
+    ' "$log")"
+    [ -n "$row" ] || { echo "Resources: not found in the log"; return; }
+    mkdir -p "$here/../results"
+    {
+        echo "build,clock_ns,LUT,FF,DSP,BRAM18,SRL,CLB,path_ns,timing_met"
+        { [ -f "$csv" ] && grep -vE "^(build|$name)," "$csv"; echo "$row"; } | sort
+    } > "$csv.new"
+    mv "$csv.new" "$csv"
+    awk -F, '{ printf "  %-38s %8s %6s %6s %4s %7s %4s %5s %8s %s\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10 }' "$csv"
+}
+
+step() {  # title, command...
+    echo
+    echo ">>> $name: $1"
+    shift
+    "$@" 2>&1 | tee -a "$log" || die "failed. Full log: hls/build/$log"
+}
+
+step "C-sim" vitis-run --mode hls --csim --config "$conf" --work_dir "$name"
+grep -q "^ *$label PASSED" "$log" || die "C-sim didn't pass. Full log: hls/build/$log"
+
+if [ "${SYN:-1}" != "0" ]; then
+    step "C synthesis" v++ -c --mode hls --config "$conf" --work_dir "$name"
+    if [ "${COSIM:-0}" = "1" ]; then
+        step "co-sim" vitis-run --mode hls --cosim --config "$conf" --work_dir "$name"
+        grep -q "co-simulation finished: PASS" "$log" || die "co-sim didn't pass. Full log: hls/build/$log"
+    fi
+    if [ "${IMPL:-0}" = "1" ]; then
+        step "implementation" vitis-run --mode hls --impl --config "$conf" --work_dir "$name"
+    fi
+fi
+
+echo
+echo "==================== $name ===================="
+grep -E "^ *$label PASSED" "$log" | sort -u
+grep -oE "C/RTL co-simulation finished: [A-Z]+" "$log" | sort -u
+if [ "${SYN:-1}" != "0" ]; then
+    grep -oE "Final II = [0-9]+, Depth = [0-9]+, loop '[^']*'" "$log" | sort -u
+    if [ -z "$unit" ] && [ "$var" != "a" ]; then
+        # Registers should have been folded into the logic. A module input named after one wasn't.
+        rtl="$(find "$name" -path '*/syn/verilog/*.v')"
+        if [ -z "$rtl" ]; then
+            echo "Constants: no RTL found to check"
+        elif left="$(echo "$rtl" | tr '\n' '\0' | xargs -0 grep -lE "^ *input .*(gain|offset|invalid_classes)")"; then
+            echo "Constants: NOT folded in these modules:"
+            echo "$left"
+        else
+            echo "Constants: no gain, offset or class-mask inputs left in the RTL"
+        fi
+    fi
+    [ "${IMPL:-0}" = "1" ] && { echo "Resources (results/impl.csv):"; record; }
+    echo "Reports, under hls/build/:"
+    find "$name" -path '*/report/*' -name '*.rpt' | sort
+fi
+echo "Log: hls/build/$log"
