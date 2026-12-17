@@ -52,6 +52,16 @@ struct Core {
                          const gain_t gain[2][2], const boff_t offset[2][2],
                          clsmask_t invalid_classes, typename C::thr_t T, frac_t P, cnt_t V_min,
                          hls::stream<typename C::tile_result_t> &res) {
+#ifdef HCA_STABLE_REGS  // variant A2, see top_a.cpp
+#pragma HLS STABLE variable=l2a_offset_t1
+#pragma HLS STABLE variable=l2a_offset_t2
+#pragma HLS STABLE variable=gain
+#pragma HLS STABLE variable=offset
+#pragma HLS STABLE variable=invalid_classes
+#pragma HLS STABLE variable=T
+#pragma HLS STABLE variable=P
+#pragma HLS STABLE variable=V_min
+#endif
 #pragma HLS DATAFLOW
         hls::stream<typename C::band_px_t> s_raw("s_raw");
         hls::stream<typename C::band_px_t> s_band("s_band");
@@ -86,6 +96,13 @@ struct Core<C, false> {
                          const gain_t[2][2], const boff_t[2][2],
                          clsmask_t, typename C::thr_t T, frac_t P, cnt_t V_min,
                          hls::stream<typename C::tile_result_t> &res) {
+#ifdef HCA_STABLE_REGS  // variant A2, see top_a.cpp
+#pragma HLS STABLE variable=l2a_offset_t1
+#pragma HLS STABLE variable=l2a_offset_t2
+#pragma HLS STABLE variable=T
+#pragma HLS STABLE variable=P
+#pragma HLS STABLE variable=V_min
+#endif
 #pragma HLS DATAFLOW
         hls::stream<typename C::band_px_t> s_band("s_band");
         hls::stream<typename C::nd_px_t> s_nd("s_nd");

@@ -27,6 +27,21 @@ Expected for H1, from A to D2, with A as built:
 - FF: the modular interface is the smallest source. Registers are 571 and boundaries 630.
 - DSP: the modular interface saves DSP, so removing it makes the design use more.
 
+## A2
+
+A2 is A with its registers marked stable, so that HLS does not need to copy them. Starting point: A uses 2,149 LUT, 2,043 FF, 5 DSP.
+
+| | A2 |
+|---|---|
+| LUT | 2,120 to 2,180 |
+| FF | 1,700 to 1,850 |
+| DSP | 5 |
+| BRAM | 0 |
+
+Why: registers cost 571 FF in A (A minus B), but only 222 of them are in the AXI4-Lite adapter. The
+second copy at the top level is 211 FF and should go. About 138 more are inside the components, and
+some of those may stay. LUT should hardly change.
+
 ## Tolerance for D
 
 No tile's flag differs from the spec on any `CfgLandslide16` vector, and at most 1 in 10,000 valid

@@ -7,6 +7,7 @@
 #
 # Settings (environment variables):
 #   VARIANT  a (default): every register on AXI4-Lite
+#            a2: as a, with the registers marked stable, so that HLS needs no copies of them
 #            b: every register a compile-time constant. CfgLandslide16 only
 #            c: as b, with C1-C6 fused into one loop
 #            d1: as c, with the division replaced by cross-multiplication
@@ -30,7 +31,7 @@
 #   source /tools/Xilinx/2025.2/Vitis/settings64.sh
 #   (cd model && python make_vectors.py && python make_fixed_regs.py && python variant_d.py)
 #
-# Keep harmonise_random in any co-sim of variant a: it is the only case from make_vectors.py
+# Keep harmonise_random in any co-sim of a or a2: it is the only case from make_vectors.py
 # that can catch crossed registers. Co-sim of the others always runs fixed_regs, the one case
 # that uses the constants built into the RTL; CASES applies to their C-sim only.
 #
@@ -84,12 +85,17 @@ else
     name="top_${var}_$cfg"
     case "$var" in
         a) tb="$here/top/top_tb.cpp" ;;
+        a2) tb="$here/top/top_tb.cpp"   # variant a's source, built with one more flag
+           top="top_a"
+           design=("$here/top/top_a.cpp" "$upsampler")
+           label="TOP_A"
+           flags="$flags -DHCA_STABLE_REGS" ;;
         b|c|d1|d2) tb="$here/top/top_const_tb.cpp"
            [ -f "$vec/$cfg/fixed_regs.h" ] || die "$vec/$cfg/fixed_regs.h not found. Variant $var needs CFG=CfgLandslide16 and: (cd model && python make_fixed_regs.py)"
            [ "${var#d}" = "$var" ] || [ -f "$vec/$cfg/fixed_regs/${var}_result.u32" ] || die "no expected results for $var. Run: (cd model && python variant_d.py)"
            flags="$flags -I$vec/$cfg -DHCA_VARIANT=$var"
            argv_cosim="$vec fixed_regs" ;;
-        *) die "VARIANT must be a, b, c, d1 or d2, got '$var'" ;;
+        *) die "VARIANT must be a, a2, b, c, d1 or d2, got '$var'" ;;
     esac
 fi
 [ -z "$unit" ] && [ "${var#d}" != "$var" ] || name="${name}_p$ndp"   # no divider in d1 and d2
@@ -172,7 +178,7 @@ grep -E "^ *$label PASSED" "$log" | sort -u
 grep -oE "C/RTL co-simulation finished: [A-Z]+" "$log" | sort -u
 if [ "${SYN:-1}" != "0" ]; then
     grep -oE "Final II = [0-9]+, Depth = [0-9]+, loop '[^']*'" "$log" | sort -u
-    if [ -z "$unit" ] && [ "$var" != "a" ]; then
+    if [ -z "$unit" ] && [ "${var#a}" = "$var" ]; then
         # Registers should have been folded into the logic. A module input named after one wasn't.
         rtl="$(find "$name" -path '*/syn/verilog/*.v')"
         if [ -z "$rtl" ]; then

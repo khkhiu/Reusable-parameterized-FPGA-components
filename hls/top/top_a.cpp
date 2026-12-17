@@ -1,4 +1,6 @@
 // top_a.cpp: variant A. The pipeline in top_core.h with every register on AXI4-Lite.
+// With HCA_STABLE_REGS it is variant A2: the same design, but HLS is told that the registers
+// don't change while a tile runs, so it needs no copies of them. The host must keep to that.
 #include "top_a.h"
 #include "top_core.h"
 
@@ -31,6 +33,22 @@ void top_a(hls::stream<hca::dn_t> &a_t1, hls::stream<hca::dn_t> &b_t1,
 #pragma HLS INTERFACE mode=s_axilite port=T
 #pragma HLS INTERFACE mode=s_axilite port=P
 #pragma HLS INTERFACE mode=s_axilite port=V_min
+#ifdef HCA_STABLE_REGS
+#pragma HLS INTERFACE mode=ap_stable port=l2a_offset_t1
+#pragma HLS INTERFACE mode=ap_stable port=l2a_offset_t2
+#pragma HLS INTERFACE mode=ap_stable port=gain_t1_a
+#pragma HLS INTERFACE mode=ap_stable port=gain_t1_b
+#pragma HLS INTERFACE mode=ap_stable port=gain_t2_a
+#pragma HLS INTERFACE mode=ap_stable port=gain_t2_b
+#pragma HLS INTERFACE mode=ap_stable port=offset_t1_a
+#pragma HLS INTERFACE mode=ap_stable port=offset_t1_b
+#pragma HLS INTERFACE mode=ap_stable port=offset_t2_a
+#pragma HLS INTERFACE mode=ap_stable port=offset_t2_b
+#pragma HLS INTERFACE mode=ap_stable port=invalid_classes
+#pragma HLS INTERFACE mode=ap_stable port=T
+#pragma HLS INTERFACE mode=ap_stable port=P
+#pragma HLS INTERFACE mode=ap_stable port=V_min
+#endif
 #pragma HLS INTERFACE mode=s_axilite port=flag
 #pragma HLS INTERFACE mode=s_axilite port=change_count
 #pragma HLS INTERFACE mode=s_axilite port=valid_count
