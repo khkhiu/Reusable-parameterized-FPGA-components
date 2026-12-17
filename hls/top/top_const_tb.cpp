@@ -1,10 +1,13 @@
-// Testbench for the variants without runtime registers (B and C); HCA_VARIANT says which.
-// Raw inputs (dn_*.u16, scl_*.u8) -> c6_result.u32. Each case runs on the instance built with
+// Testbench for the variants without runtime registers (B, C, D1 and D2); HCA_VARIANT says which.
+// Raw inputs (dn_*.u16, scl_*.u8) -> c6_result.u32 for B and C, which must match the spec.
+// D1 and D2 skip ND's rounding, so they have their own expected results, d1_result.u32 and
+// d2_result.u32, from model/variant_d.py. Each case runs on the instance built with
 // that case's registers. Cases that use FixedRegs go through the synthesised top itself, so
 // they are the only ones that reach the RTL in co-simulation.
 #include "unit_tb.h"
 #include "top_b.h"
 #include "top_c.h"
+#include "top_d.h"
 
 #ifndef HCA_VARIANT
 #define HCA_VARIANT b
@@ -29,6 +32,8 @@ bool same_regs(const tb::Regs &r) {
 int main(int argc, char **argv) {
     std::string label = HCA_STR(TOP);
     for (char &ch : label) ch = (char)toupper(ch);
+    const std::string variant = HCA_STR(HCA_VARIANT);
+    const std::string expected = variant[0] == 'd' ? variant + "_result.u32" : "c6_result.u32";
     tb::Run run(argc, argv, label.c_str());
     hls::stream<dn_t> a1("a_t1"), b1("b_t1"), a2("a_t2"), b2("b_t2");
     hls::stream<scl_t> s1("scl_t1"), s2("scl_t2");
@@ -40,7 +45,7 @@ int main(int argc, char **argv) {
         if (!run.load(c, "dn_a_t1.u16", dn[0][0], TILE_PIX) || !run.load(c, "dn_b_t1.u16", dn[0][1], TILE_PIX) ||
             !run.load(c, "dn_a_t2.u16", dn[1][0], TILE_PIX) || !run.load(c, "dn_b_t2.u16", dn[1][1], TILE_PIX) ||
             !run.load(c, "scl_t1.u8", scl[0], LR_PIX) || !run.load(c, "scl_t2.u8", scl[1], LR_PIX) ||
-            !run.load(c, "c6_result.u32", want, 3) || !run.regs(c, r)) continue;
+            !run.load(c, expected, want, 3) || !run.regs(c, r)) continue;
         run.begin(c);
 
         for (int i = 0; i < TILE_PIX; i++) {

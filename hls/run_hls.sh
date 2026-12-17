@@ -9,9 +9,11 @@
 #   VARIANT  a (default): every register on AXI4-Lite
 #            b: every register a compile-time constant. CfgLandslide16 only
 #            c: as b, with C1-C6 fused into one loop
+#            d1: as c, with the division replaced by cross-multiplication
+#            d2: as d1, with the widths trimmed
 #   UNIT     u, c1, c2, c3, c4, c5 or c6: run that component instead of a whole pipeline
 #   CFG      named configuration from hca_config.h, default CfgLandslide16
-#   ND_PIPE  optional, overrides the config's ND_PIPE: C4's divider, 0, 1 or 2 (see c4_nd.h)
+#   ND_PIPE  C4's divider: 0, 1 or 2 (default; see c4_nd.h). d1 and d2 have no divider
 #   CLK      clock period in ns, default 6.67
 #   CASES    optional, comma-separated case names; default every case of the config
 #   SYN      0 to stop after C-sim (default 1)
@@ -22,15 +24,15 @@
 #   UNIT=c2 bash hls/run_hls.sh
 #   SYN=0 bash hls/run_hls.sh                                         # C-sim only
 #   COSIM=1 IMPL=1 CASES=block_change,all_cloud_t2,harmonise_random bash hls/run_hls.sh
-#   VARIANT=c ND_PIPE=2 COSIM=1 IMPL=1 bash hls/run_hls.sh
+#   for v in d1 d2; do VARIANT=$v COSIM=1 IMPL=1 bash hls/run_hls.sh; done
 #
 # Before running:
 #   source /tools/Xilinx/2025.2/Vitis/settings64.sh
-#   (cd model && python make_vectors.py && python make_fixed_regs.py)
+#   (cd model && python make_vectors.py && python make_fixed_regs.py && python variant_d.py)
 #
 # Keep harmonise_random in any co-sim of variant a: it is the only case from make_vectors.py
-# that can catch crossed registers. Co-sim of b and c always runs fixed_regs, the one case
-# that uses the constants built into the RTL; CASES applies to its C-sim only.
+# that can catch crossed registers. Co-sim of the others always runs fixed_regs, the one case
+# that uses the constants built into the RTL; CASES applies to their C-sim only.
 #
 # Output goes to hls/build/<name>/ and the log to hls/build/logs/<name>.log. Each run deletes
 # the previous build of the same name, so give COSIM and IMPL together. With IMPL=1, the
@@ -45,22 +47,21 @@ die() { echo "run_hls.sh: $*" >&2; exit 1; }
 unit="${UNIT:-}"
 var="${VARIANT:-a}"
 cfg="${CFG:-CfgLandslide16}"
-ndp="${ND_PIPE:-}"
+ndp="${ND_PIPE:-2}"
 clk="${CLK:-6.67}"
 cases="${CASES:-}"
 
 [ -n "$unit" ] && [ -n "${VARIANT:-}" ] && die "set UNIT or VARIANT, not both"
 # These three go into the name of the build folder, which is deleted and remade below.
 [[ "$cfg" =~ ^[A-Za-z0-9_]+$ ]] || die "CFG must be a configuration name, got '$cfg'"
-[[ "$ndp" =~ ^[0-9]*$ ]] || die "ND_PIPE must be a whole number, got '$ndp'"
+[[ "$ndp" =~ ^[012]$ ]] || die "ND_PIPE must be 0, 1 or 2, got '$ndp'"
 [[ "$clk" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "CLK must be a clock period in ns, got '$clk'"
 [ -d "$vec/$cfg" ] || die "no vectors in $vec/$cfg. Run: (cd model && python make_vectors.py)"
 for t in vitis-run v++; do
     command -v "$t" >/dev/null || die "$t is not on PATH. Source Vitis's settings64.sh first"
 done
 
-flags="-std=c++14 -I$here/include -I$here/components -I$here/units -I$here/top -DHCA_CFG=$cfg"
-[ -n "$ndp" ] && flags="$flags -DHCA_ND_PIPE=$ndp"
+flags="-std=c++14 -I$here/include -I$here/components -I$here/units -I$here/top -DHCA_CFG=$cfg -DHCA_ND_PIPE=$ndp"
 upsampler="$here/components/u_upsample_scl.cpp"
 argv="$vec${cases:+ $cases}"
 argv_cosim="$argv"
@@ -83,14 +84,16 @@ else
     name="top_${var}_$cfg"
     case "$var" in
         a) tb="$here/top/top_tb.cpp" ;;
-        b|c) tb="$here/top/top_const_tb.cpp"
+        b|c|d1|d2) tb="$here/top/top_const_tb.cpp"
            [ -f "$vec/$cfg/fixed_regs.h" ] || die "$vec/$cfg/fixed_regs.h not found. Variant $var needs CFG=CfgLandslide16 and: (cd model && python make_fixed_regs.py)"
+           [ "${var#d}" = "$var" ] || [ -f "$vec/$cfg/fixed_regs/${var}_result.u32" ] || die "no expected results for $var. Run: (cd model && python variant_d.py)"
            flags="$flags -I$vec/$cfg -DHCA_VARIANT=$var"
            argv_cosim="$vec fixed_regs" ;;
-        *) die "VARIANT must be a, b or c, got '$var'" ;;
+        *) die "VARIANT must be a, b, c, d1 or d2, got '$var'" ;;
     esac
 fi
-name="$name${ndp:+_p$ndp}_${clk/./p}ns"
+[ -z "$unit" ] && [ "${var#d}" != "$var" ] || name="${name}_p$ndp"   # no divider in d1 and d2
+name="${name}_${clk/./p}ns"
 
 mkdir -p "$here/build/logs"
 cd "$here/build" || exit 1   # the tools also write files to the current folder
