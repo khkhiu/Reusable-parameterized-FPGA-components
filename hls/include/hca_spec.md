@@ -86,7 +86,7 @@ Listed in pipeline order.
 | `W_ND` | 6 to 18 (`static_assert`) | | Total bits of the ND value |
 | `DIR` | `DIR_LOSS`, `DIR_GAIN` | | Direction of change that counts |
 | `HARM_EN` | `true`, `false` | `true` | Whether C2 is instantiated |
-| `ND_PIPE` | ≥ 0 (`static_assert`) | 0 | Pipeline-depth setting for C4. Hardware only; results don't change |
+| `ND_PIPE` | 0, 1 or 2 (`static_assert`) | 2 | Divider in C4: 0 the tool's own, 1 restoring on the full-width remainder, 2 restoring on a 19-bit remainder (smallest). Hardware only; results don't change |
  
 `F_ND = W_ND − 2` is the number of fractional bits.
  

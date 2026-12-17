@@ -7,10 +7,10 @@
 
 namespace hca {
 
-template <int W_ND_, Dir DIR_, bool HARM_EN_ = true, int ND_PIPE_ = 0>
+template <int W_ND_, Dir DIR_, bool HARM_EN_ = true, int ND_PIPE_ = 2>
 struct HcaCfg {
 	static_assert(W_ND_ >= 6 && W_ND_ <= 18, "W_ND out of supported range");
-	static_assert(ND_PIPE_ >= 0, "ND_PIPE must be >= 0");
+	static_assert(ND_PIPE_ >= 0 && ND_PIPE_ <= 2, "ND_PIPE must be 0, 1 or 2");
 
 	static const int W_ND = W_ND_;
 	static const int F_ND = W_ND_ - 2; //for fractional bits

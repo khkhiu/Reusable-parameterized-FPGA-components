@@ -8,14 +8,32 @@
 namespace hca {
 namespace c4_detail {
 
-// floor(num / den) for num < den * 2^(F+1), as F + 1 quotient bits.
+// floor(num / den) for num < den * 2^(F+1), as F + 1 quotient bits. ND_PIPE picks the
+// hardware; all three give the same result:
+//   0  the tool's own divider, which works out every bit of num / den (33 steps at W_ND = 16)
+//   1  F + 1 steps, each on the full-width remainder
+//   2  F + 1 steps on a 19-bit remainder, which is all a quotient this short needs
 template <class Cfg>
 ap_uint<Cfg::F_ND + 1> divide(ap_uint<Cfg::F_ND + 19> num, ap_uint<18> den) {
     const int F = Cfg::F_ND, NW = F + 19;
     if (Cfg::ND_PIPE == 0)
         return num / den;
-    ap_uint<NW> rem = num;
     ap_uint<F + 1> q = 0;
+    if (Cfg::ND_PIPE == 2) {
+        ap_uint<18> r = num >> (F + 1);  // less than den, because the quotient fits F + 1 bits
+c4_div_short:
+        for (int k = F; k >= 0; k--) {
+#pragma HLS UNROLL
+            ap_uint<19> t = ((ap_uint<19>)r << 1) | (ap_uint<19>)num[k];
+            if (t >= den) {
+                t -= den;
+                q[k] = 1;
+            }
+            r = t;
+        }
+        return q;
+    }
+    ap_uint<NW> rem = num;
 c4_div:
     for (int k = F; k >= 0; k--) {
 #pragma HLS UNROLL
