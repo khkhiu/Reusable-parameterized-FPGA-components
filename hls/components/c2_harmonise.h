@@ -15,13 +15,18 @@ void c2_harmonise(hls::stream<typename Cfg::band_px_t> &in,
     const int BAND_LO = -(1 << 16), BAND_HI = (1 << 16) - 1;
 
     // Copy the registers once, so the loop doesn't re-read the interface every pixel.
+    // Unrolled so that each entry has a fixed index: when the registers are constants
+    // (variant B), the tool can then build constant multipliers.
     ap_uint<16> g[2][2];
     ap_int<34> o[2][2];
-    for (int d = 0; d < 2; d++)
+    for (int d = 0; d < 2; d++) {
+#pragma HLS UNROLL
         for (int s = 0; s < 2; s++) {
+#pragma HLS UNROLL
             g[d][s] = gain[d][s].range(15, 0);
             o[d][s] = ((ap_int<34>)offset[d][s] << 14) + (1 << 13);  // offset and rounding term
         }
+    }
 
 c2_loop:
     for (int i = 0; i < TILE_PIX; i++) {
