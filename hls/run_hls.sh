@@ -20,12 +20,16 @@
 #   SYN      0 to stop after C-sim (default 1)
 #   COSIM    1 to add C/RTL co-simulation (default 0; slow, so use CASES to pick a few)
 #   IMPL     1 to add Vivado synthesis, place and route (default 0)
+#   STRAT    optional Vivado implementation strategy, e.g. Performance_Explore (default: Vivado's
+#            default). It changes only the implementation run, not the RTL. The build name gets
+#            _s<STRAT without underscores>, e.g. top_c_CfgLandslide16_p2_3p33ns_sPerformanceExplore
 #
 # Examples, from anywhere:
 #   UNIT=c2 bash hls/run_hls.sh
 #   SYN=0 bash hls/run_hls.sh                                         # C-sim only
 #   COSIM=1 IMPL=1 CASES=block_change,all_cloud_t2,harmonise_random bash hls/run_hls.sh
 #   for v in d1 d2; do VARIANT=$v COSIM=1 IMPL=1 bash hls/run_hls.sh; done
+#   VARIANT=c CLK=3.33 STRAT=Performance_Explore IMPL=1 bash hls/run_hls.sh
 #
 # Before running:
 #   source /tools/Xilinx/2025.2/Vitis/settings64.sh
@@ -51,12 +55,14 @@ cfg="${CFG:-CfgLandslide16}"
 ndp="${ND_PIPE:-2}"
 clk="${CLK:-6.67}"
 cases="${CASES:-}"
+strat="${STRAT:-}"
 
 [ -n "$unit" ] && [ -n "${VARIANT:-}" ] && die "set UNIT or VARIANT, not both"
-# These three go into the name of the build folder, which is deleted and remade below.
+# These four go into the name of the build folder, which is deleted and remade below.
 [[ "$cfg" =~ ^[A-Za-z0-9_]+$ ]] || die "CFG must be a configuration name, got '$cfg'"
 [[ "$ndp" =~ ^[012]$ ]] || die "ND_PIPE must be 0, 1 or 2, got '$ndp'"
 [[ "$clk" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "CLK must be a clock period in ns, got '$clk'"
+[[ "$strat" =~ ^[A-Za-z0-9_]*$ ]] || die "STRAT must be a Vivado strategy name, got '$strat'"
 [ -d "$vec/$cfg" ] || die "no vectors in $vec/$cfg. Run: (cd model && python make_vectors.py)"
 for t in vitis-run v++; do
     command -v "$t" >/dev/null || die "$t is not on PATH. Source Vitis's settings64.sh first"
@@ -100,6 +106,7 @@ else
 fi
 [ -z "$unit" ] && [ "${var#d}" != "$var" ] || name="${name}_p$ndp"   # no divider in d1 and d2
 name="${name}_${clk/./p}ns"
+[ -n "$strat" ] && name="${name}_s${strat//_/}"   # default-strategy names stay as before
 
 mkdir -p "$here/build/logs"
 cd "$here/build" || exit 1   # the tools also write files to the current folder
@@ -128,6 +135,7 @@ conf="$name/hls_config.cfg"
     echo "syn.compile.enable_auto_rewind=false"
     echo "vivado.flow=impl"
     echo "vivado.rtl=verilog"
+    [ -n "$strat" ] && echo "vivado.impl_strategy=$strat"
 } > "$conf"
 
 # The resources and timing that Vivado printed, as one row of results/impl.csv. BRAM counts

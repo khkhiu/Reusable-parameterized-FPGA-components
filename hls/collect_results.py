@@ -5,10 +5,15 @@ without the build folders. Run from anywhere, after the builds:
     python3 hls/collect_results.py
     python3 hls/collect_results.py --archive hls/build/reports.tar.gz   # also pack the raw reports
 
-Writes, for every hls/build/top_* folder that has a routed implementation:
+Writes, for every hls/build/top_* folder that has a routed implementation and a row in
+results/impl.csv:
   results/hierarchy.csv   resources of each block in the design (hierarchical utilisation)
   results/power.csv       Vivado's power estimate (vectorless, so rough; see results/README.md)
-results/impl.csv is written by run_hls.sh, not by this script.
+results/impl.csv is written by run_hls.sh, not by this script. Folders with no row there (old
+builds left under hls/build/) are skipped and listed; --all collects them too.
+
+The strategy column is the Vivado implementation strategy from the build's hls_config.cfg
+(vivado.impl_strategy), or "default" if none was set.
 
 --archive also packs each build's reports, its hls_config.cfg and its log, with the CSV files
 of results/, into one .tar.gz, for a release.
@@ -20,7 +25,8 @@ from pathlib import Path
 
 HLS = Path(__file__).resolve().parent
 ROOT = HLS.parent
-NAME = re.compile(r"^top_(?P<variant>[a-z]\d?)_(?P<cfg>Cfg\w+?)(?:_p(?P<nd_pipe>\d))?_(?P<clock>\d+(?:p\d+)?)ns$")
+NAME = re.compile(r"^top_(?P<variant>[a-z]\d?)_(?P<cfg>Cfg\w+?)(?:_p(?P<nd_pipe>\d))?_(?P<clock>\d+(?:p\d+)?)ns"
+                  r"(?:_s(?P<strat_tag>[A-Za-z0-9]+))?$")
 HIER_COLS = ["LUT", "logic_LUT", "LUTRAM", "SRL", "FF", "RAMB36", "RAMB18", "URAM", "DSP"]
 PARTS = [  # (pattern in instance or module name, block); first match wins
     ("control_s_axi", "AXI4-Lite adapter"), ("udiv", "divider"), ("fifo", "FIFO"),
@@ -30,15 +36,40 @@ PARTS = [  # (pattern in instance or module name, block); first match wins
     ("mac_muladd", "multiply-add"), ("mul_", "multiply"),
 ]
 
-def builds(build_dir):
-    """(name, fields of the name, report folder) for every implemented pipeline build."""
+def strategy(build):
+    """The Vivado implementation strategy in the build's hls_config.cfg, or 'default'."""
+    cfg = Path(build) / "hls_config.cfg"
+    if cfg.is_file():
+        for line in cfg.read_text().splitlines():
+            if line.strip().startswith("vivado.impl_strategy="):
+                return line.split("=", 1)[1].strip()
+    return "default"
+
+def recorded(impl_csv):
+    """Build names in results/impl.csv, or None if there is no such file."""
+    if not Path(impl_csv).is_file():
+        return None
+    with open(impl_csv, newline="") as f:
+        return {r["build"] for r in csv.DictReader(f)}
+
+def builds(build_dir, keep=None):
+    """(name, fields of the name, report folder) for every implemented pipeline build, and the
+    names of implemented builds left out because they are not in keep."""
+    found, skipped = [], []
     for d in sorted(Path(build_dir).glob("top_*")):
         m = NAME.match(d.name)
         rep = d / "hls" / "impl" / "verilog" / "report"
-        if m and d.is_dir() and any(rep.glob("*_utilization_hierarchical_routed.rpt")):
-            f = m.groupdict()
-            f["clock_ns"] = f.pop("clock").replace("p", ".")
-            yield d.name, f, rep
+        if not (m and d.is_dir() and any(rep.glob("*_utilization_hierarchical_routed.rpt"))):
+            continue
+        if keep is not None and d.name not in keep:
+            skipped.append(d.name)
+            continue
+        f = m.groupdict()
+        f["clock_ns"] = f.pop("clock").replace("p", ".")
+        f.pop("strat_tag")
+        f["strategy"] = strategy(d)
+        found.append((d.name, f, rep))
+    return found, skipped
 
 def block(instance, module, level):
     if level == 0:
@@ -96,12 +127,21 @@ def main(argv=None):
     ap.add_argument("--build", default=str(HLS / "build"), help="folder with the builds (default hls/build)")
     ap.add_argument("--out", default=str(ROOT / "results"), help="folder for the CSV files (default results)")
     ap.add_argument("--archive", help="also write a .tar.gz of the raw reports, configs and logs")
+    ap.add_argument("--all", action="store_true",
+                    help="also collect implemented builds that have no row in results/impl.csv")
     a = ap.parse_args(argv)
-    out, found = Path(a.out), list(builds(a.build))
+    out = Path(a.out)
+    keep = None if a.all else recorded(out / "impl.csv")
+    if keep is None and not a.all:
+        print(f"No {out / 'impl.csv'}: collecting every implemented build")
+    found, skipped = builds(a.build, keep)
+    if skipped:
+        print(f"Skipped {len(skipped)} build(s) with no row in impl.csv (use --all to include): "
+              + ", ".join(skipped))
     if not found:
         sys.exit(f"No implemented top_* builds in {a.build}. Run hls/run_hls.sh with IMPL=1 first.")
 
-    key = ["build", "variant", "cfg", "nd_pipe", "clock_ns"]
+    key = ["build", "variant", "cfg", "nd_pipe", "clock_ns", "strategy"]
     hier, pw, missing = [], [], []
     for name, f, rep in found:
         base = {"build": name, **{k: f[k] or "" for k in key[1:]}}
