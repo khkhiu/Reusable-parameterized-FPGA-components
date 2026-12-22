@@ -1,4 +1,8 @@
 numpy
 rasterio
 pystac-client
+h5py
+hdf5plugin
+pandas
+pyarrow
 pytest
