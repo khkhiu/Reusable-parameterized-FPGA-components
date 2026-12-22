@@ -63,6 +63,7 @@ class HcaCfg:
 
 CfgLandslide16 = HcaCfg(16, Dir.LOSS)  # R0: NDVI loss
 CfgFlood16 = HcaCfg(16, Dir.GAIN)  # R1: NDWI gain
+CfgBurn16 = HcaCfg(16, Dir.LOSS)  # R2, H3: NBR loss
 CfgLandslide8 = HcaCfg(8, Dir.LOSS)  # R3: precision variant
 CfgLandslide16Min = HcaCfg(16, Dir.LOSS, HARM_EN=False)  # build phase 2
 
@@ -93,9 +94,10 @@ class Regs:
                     raise ValueError(f"{name} = {v} outside [{lo}, {hi}]")
 
 # Per-hazard settings: (slot A, slot B) bands, invalid classes, default P
-S2_B03, S2_B04, S2_B08 = 3, 4, 8
-ROUTE_LANDSLIDE, ROUTE_FLOOD = (S2_B08, S2_B04), (S2_B03, S2_B08)  # NDVI, NDWI
+S2_B03, S2_B04, S2_B08, S2_B12 = 3, 4, 8, 12
+ROUTE_LANDSLIDE, ROUTE_FLOOD, ROUTE_BURN = (S2_B08, S2_B04), (S2_B03, S2_B08), (S2_B08, S2_B12)  # NDVI, NDWI, NBR
 INVALID_LANDSLIDE, INVALID_FLOOD = INVALID_BASE | class_mask(S.WATER), INVALID_BASE
+INVALID_BURN = INVALID_BASE  # masks 0.0% of the Carr fire's burned pixels (data/crops/carr_2018/scl_check.txt)
 
 def _defaults(cfg, invalid, P):
     return Regs(l2a_offset=[1000, 1000],  # processing baseline >= 04.00
@@ -110,8 +112,11 @@ def landslide_defaults(cfg):
 def flood_defaults(cfg):
     return _defaults(cfg, INVALID_FLOOD, 0.05)
 
-ROUTES = {"landslide": ROUTE_LANDSLIDE, "flood": ROUTE_FLOOD}
-DEFAULTS = {"landslide": landslide_defaults, "flood": flood_defaults}
+def burn_defaults(cfg):
+    return _defaults(cfg, INVALID_BURN, 0.05)
+
+ROUTES = {"landslide": ROUTE_LANDSLIDE, "flood": ROUTE_FLOOD, "burn": ROUTE_BURN}
+DEFAULTS = {"landslide": landslide_defaults, "flood": flood_defaults, "burn": burn_defaults}
 
 def crop_inputs(z, cfg, hazard):
     """(dn, scl_lr, regs) for a real crop from data/fetch_tiles.py."""
