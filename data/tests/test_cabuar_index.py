@@ -27,16 +27,19 @@ def product(tile="10SGJ", offset=0):
     return f"S2A_MSIL2A_20180401T184921_N0{4 if offset else 2}00_R113_T{tile}_20180401T234007"
 
 
-def cut(path, scenes, free=100, pack={}, fires=(FIRE,), fold="0/", names={}):
-    """scenes: {uid: (pre or None, post, comments)}. Returns scenes.csv by uid, and tiles.csv."""
+def cut(path, scenes, free=100, pack={}, fires=(FIRE,), fold="", names={}, bands_first=True):
+    """scenes: {uid: (pre or None, post, comments)}. Returns scenes.csv by uid, and tiles.csv.
+    Default layout as in the real full scenes: uid / {pre_fire, post_fire} (12, rows, cols), mask (1, rows, cols)."""
     mask = np.zeros((N, N), np.uint8)
     for a, b, c, d in fires:
         mask[a:b, c:d] = 1
     with h5py.File(path / "a.hdf5", "w") as f:
         for uid, (pre, post, codes) in scenes.items():
-            for name, a in (("pre_fire", pre), ("post_fire", post), ("mask", mask)):
+            for name, a in (("pre_fire", pre), ("post_fire", post), ("mask", mask[..., None])):
                 if a is not None:
-                    f.create_dataset(f"{fold}{uid}/{name}", data=a, chunks=(200, 200) + a.shape[2:], **pack)
+                    a = np.moveaxis(a, -1, 0) if bands_first else a
+                    chunks = (1, 172, 344) if bands_first else (200, 200, a.shape[2])
+                    f.create_dataset(f"{fold}{uid}/{name}", data=a, chunks=chunks, **pack)
             f[f"{fold}{uid}/post_fire"].attrs["comments"] = codes
     names = {(u, post): product() for u in scenes for post in (False, True)} | names
     ci.cut([path / "a.hdf5"], path, free, names)
@@ -86,14 +89,15 @@ def test_fire_free_tiles_reject_no_data_cloud_and_shared_ground(tmp_path, monkey
 def test_unusable_scenes_are_listed_but_not_cut(tmp_path):
     a, b = image(1), image(2)
     s, t = cut(tmp_path, {"none": (None, b, ""), "cloud": (a, b, "3-6"), "wrong": (a, b, "4"),
-                          "wrong_offset": (a, b, ""), "missing": (a, b, ""), "moved": (a, b, ""), "small": (a, b, "2-10")},
-               fold="", names={("wrong_offset", True): product(offset=1000), ("missing", False): "",
-                               ("moved", False): product("11SKU")})  # and without a fold level
+                          "hazy": (a, image(2, 1000), ""), "shadow": (a, b, ""), "missing": (a, b, ""), "moved": (a, b, ""), "small": (a, b, "2-10")},
+               fold="0/", bands_first=False, names={("shadow", True): product(offset=1000), ("missing", False): "",
+                               ("moved", False): product("11SKU")})  # and the layout the dataset card describes
     assert s.status.to_dict() == {"none": "no pre-fire image", "cloud": "cloud over the burned area",
-                                  "wrong": "mask wrong", "wrong_offset": "pixels contradict the L2A offset",
+                                  "wrong": "mask wrong", "hazy": "too bright for no L2A offset (haze over the scene?)",
+                                  "shadow": "used",
                                   "missing": "dates not on one tile in the metadata",
                                   "moved": "dates not on one tile in the metadata", "small": "used"}
-    assert set(t.uid) == {"small"}
+    assert set(t.uid) == {"small", "shadow"}
     # Their fires still count against fire-free tiles, unless the mask itself is wrong.
     assert s.burned_cells["none"] == s.burned_cells["cloud"] == "1_0" and s.burned_cells["wrong"] == ""
 
@@ -110,31 +114,56 @@ def test_stopping_and_order_make_no_difference(tmp_path, monkeypatch):
             raise KeyboardInterrupt
         return real(*a)
     monkeypatch.setattr(ci, "cut_scene", stops)
-    monkeypatch.setattr(ci, "scenes", lambda f: [(u, f["0"][u]) for u in ("bb", "aa")])
+    monkeypatch.setattr(ci, "scenes", lambda f: [(u, f[u]) for u in ("bb", "aa")])
     with pytest.raises(KeyboardInterrupt):
         cut(tmp_path / "again", data, free=4)
     _, again = cut(tmp_path / "again", data, free=4)
     assert calls == ["bb", "aa", "aa"] and again.equals(whole) and len(whole) == 2 * (1 + 4)
 
 
-def test_patches_are_refused_and_the_layout_is_shown(tmp_path, capsys):
+def test_patches_give_burned_tiles_and_comments(tmp_path, capsys):
+    """The patch file's layout: uuid_n / {pre_fire, post_fire} (512, 512, 12), mask (512, 512, 1); comments on the patch."""
+    pre, post = image(1)[:512, :512], image(2)[:512, :512]
+    fire = np.zeros((512, 512, 1), np.uint8)
+    fire[20:120, 300:400] = 1  # tile (0, 1) only
     with h5py.File(tmp_path / "512x512.hdf5", "w") as f:
-        f["aa_0/post_fire"] = np.ones((512, 512, 12), np.uint16)
-        f["aa_0/mask"] = np.ones((512, 512, 1), np.uint16)
-    with pytest.raises(SystemExit, match="No full scenes"):
-        ci.cut([tmp_path / "512x512.hdf5"], tmp_path, 1, {})
-    assert "post_fire: uint16 (512, 512, 12)" in capsys.readouterr().out
+        for name, codes, has_pre in (("aa_0", [2, 11], True), ("aa_1", [2], False), ("bb_0", [6], True), ("cc_0", [4], True)):
+            f[f"{name}/post_fire"], f[f"{name}/mask"] = post, fire
+            if has_pre:
+                f[f"{name}/pre_fire"] = pre
+            f[name].attrs["comments"], f[name].attrs["fold"] = np.array(codes), 1
+    names = {(u, post): product() for u in ("aa", "bb", "cc") for post in (False, True)}
+    out = tmp_path / "out"
+    ci.cut([tmp_path / "512x512.hdf5"], out, 10, names)
+    notes = ci.patch_comments(tmp_path / "512x512.hdf5")
+    assert notes == {"aa": [2, 11], "bb": [6], "cc": [4]}
+    cut(tmp_path, {"cc": (image(3), image(4), "")}, names=names)  # a full scene with no comments of its own
+    ci.cut([tmp_path / "a.hdf5"], out, 10, names, notes)
+    s, t = ci.load(out / "scenes.csv").set_index("uid"), ci.load(out / "tiles.csv")
+    assert s.status.to_dict() == {"aa_0": "used", "aa_1": "no pre-fire image", "bb_0": "cloud over the burned area",
+                                  "cc": "mask wrong", "cc_0": "mask wrong"}
+    assert t.file.tolist() == ["aa_0_r0_c1.npz"] and (t.scene.item(), t.source.item(), t.fire_free.item()) == ("aa", "patch", 0)
+    assert s.burned_cells["aa_0"] == "" and s.comments["aa_0"] == "2-11"
+    z = np.load(out / "aa_0_r0_c1.npz")
+    assert np.array_equal(z["B12"], np.stack([pre[:256, 256:, 11], post[:256, 256:, 11]]))
+    ci.inspect(tmp_path / "512x512.hdf5")
+    assert "4 patches of 3 scenes, 3 with pre_fire, 4 with comments" in capsys.readouterr().out
 
 
 # grouping
 def tiles(rows):
-    """rows: (uid, row, col, fire_free, bright_t2)"""
-    return pd.DataFrame(rows, columns=["uid", "row", "col", "fire_free", "bright_t2"]).assign(bright_t1=0.0)
+    """rows: (uid, row, col, fire_free, bright_t2), all from full scenes"""
+    t = pd.DataFrame(rows, columns=["uid", "row", "col", "fire_free", "bright_t2"])
+    return t.assign(bright_t1=0.0, scene=t.uid, source="full")
+
+
+def scene_rows(**cols):
+    return pd.DataFrame(cols).assign(scene=lambda x: x.uid, source="full")
 
 
 def test_same_ground_goes_to_one_fold():
-    s = pd.DataFrame({"uid": [f"u{i}" for i in range(40)], "burned_cells": "",
-                      "post_product": [product(f"10SG{'ABCDEFGHJKLMN'[i % 13]}") for i in range(40)]})
+    s = scene_rows(uid=[f"u{i}" for i in range(40)], burned_cells="",
+                   post_product=[product(f"10SG{'ABCDEFGHJKLMN'[i % 13]}") for i in range(40)])
     t = ci.group(s, tiles([(u, r, 0, 0, 0.0) for i, u in enumerate(s.uid) for r in range(1 + i % 5)]))
     assert len(t) == 120 and t.place.nunique() == 13 and (t.groupby("place").fold.nunique() == 1).all()
     sizes = t.fold.value_counts()
@@ -142,11 +171,20 @@ def test_same_ground_goes_to_one_fold():
 
 
 def test_cloudy_tiles_and_ground_that_burned_in_another_scene_are_dropped():
-    s = pd.DataFrame({"uid": ["a", "b", "c"], "burned_cells": ["1_1", "2_2 3_3", "4_4"],
-                      "post_product": [product("10SGJ"), product("10SGJ"), product("11SKU")]})
+    s = scene_rows(uid=["a", "b", "c"], burned_cells=["1_1", "2_2 3_3", "4_4"],
+                   post_product=[product("10SGJ"), product("10SGJ"), product("11SKU")])
     t = tiles([("a", 1, 1, 0, 0.0), ("a", 2, 2, 1, 0.0), ("a", 4, 4, 1, 0.0), ("a", 5, 5, 1, 0.0), ("b", 2, 2, 0, 0.5)])
     kept = ci.group(s, t)
     assert (kept.uid + kept.row.astype(str)).tolist() == ["a1", "a4", "a5"]
+
+
+def test_full_scene_wins_over_its_patches():
+    s = pd.concat([scene_rows(uid=["a"], burned_cells="", post_product=[product()]),
+                   pd.DataFrame({"uid": ["a_0", "d_0"], "scene": ["a", "d"], "source": "patch", "burned_cells": "",
+                                 "post_product": product()})])
+    t = pd.concat([tiles([("a", 1, 1, 0, 0.0)]), tiles([("a_0", 0, 0, 0, 0.0), ("d_0", 0, 0, 0, 0.0)])
+                   .assign(scene=["a", "d"], source="patch")])
+    assert ci.group(s, t).uid.tolist() == ["a", "d_0"]
 
 
 def test_products_from_the_metadata(tmp_path):
@@ -168,7 +206,7 @@ def test_whole_run_and_the_reference_model(tmp_path, monkeypatch, capsys):
     ci.main(["cut", *files])
     ci.main(["group", *files[1:]])
     out = capsys.readouterr().out
-    assert "24 of 24 tiles kept" in out and "4 full scenes, 4 with pre_fire" in out
+    assert "24 of 24 tiles kept" in out and "4 full scenes of 4 scenes, 4 with pre_fire" in out
     idx = ci.load(tmp_path / "index.csv")
     fold = dict(zip(idx.uid, idx.fold))
     assert fold["u0"] == fold["u1"] and len(set(fold.values())) == 3

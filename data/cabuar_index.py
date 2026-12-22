@@ -2,7 +2,7 @@
 Cut CaBuAr (California burned areas, Sentinel-2 L2A at 20 m) into 256 x 256 tile pairs for H3.
 
     python cabuar_index.py inspect FILE...   # what a downloaded .hdf5 or .parquet file holds
-    python cabuar_index.py cut FILE...       # full scenes -> tiles; scenes already done are skipped
+    python cabuar_index.py cut FILE...       # scenes or patches -> tiles; those already done are skipped
     python cabuar_index.py group             # same ground -> same fold, writes index.csv
 
 Rules and download commands: "CaBuAr" in README.md.
@@ -20,7 +20,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "model"))
 import reference_model as rm  # noqa: E402
 
-OUT, META = HERE / "crops" / "cabuar", HERE / "raw" / "cabuar" / "metadata.parquet"
+OUT, RAW = HERE / "crops" / "cabuar", HERE / "raw" / "cabuar"
+META, PATCHES = RAW / "metadata.parquet", RAW / "raw" / "patched" / "512x512.hdf5"
 T, FOLDS = rm.TILE_W, 5
 BANDS = "B01 B02 B03 B04 B05 B06 B07 B08 B8A B09 B11 B12".split()  # order in the files
 READ = ["B02", "B04", "B08", "B12"]  # B02 and B04 for the offset and cloud tests, B08 and B12 to save
@@ -31,26 +32,31 @@ BRIGHT_DN, BRIGHT_MAX = 2000, 0.02  # cloud: B02 reflectance above 0.2 on more t
 PRODUCT = re.compile(r"_N(\d{4})_R\d{3}_T(\w{5})_")  # processing baseline and Sentinel-2 tile in a product name
 
 def tree(g, depth=0):
-    """Prints what a file holds: the first two entries at each level."""
-    for name, x in list(g.items())[:2]:
+    """Prints what a file holds: two entries at the top level, everything below them."""
+    for name, x in list(g.items())[:2] if depth == 0 else g.items():
         size = f"{len(x)} entries" if isinstance(x, h5py.Group) else f"{x.dtype} {x.shape}, chunks {x.chunks}"
         print(f"  {'  ' * depth}{name}: {size} {dict(x.attrs)}")
         if isinstance(x, h5py.Group):
             tree(x, depth + 1)
 
 def scenes(f):
-    """(uid, group) of every full scene: a group with post_fire and mask in it, at any depth."""
+    """(name, group) of every scene or patch: a group with post_fire and mask in it, at any depth.
+    Full scenes are named by uuid; patches by uuid_n, the n-th patch of that scene with a burned pixel."""
     found = {}
     def look(name, g):
-        if isinstance(g, h5py.Group) and {"post_fire", "mask"} <= set(g) and g["mask"].shape[0] >= 4 * T:
-            assert name.split("/")[-1] not in found, f"{name}: this scene is in the file twice"
+        if isinstance(g, h5py.Group) and {"post_fire", "mask"} <= set(g):
+            assert name.split("/")[-1] not in found, f"{name}: in the file twice"
             found[name.split("/")[-1]] = g
     f.visititems(look)
     if not found:
-        print(f"{f.filename}: {len(f)} entries")
-        tree(f)
-        raise SystemExit("No full scenes found in it. cut needs raw/complete/california_*.hdf5")
+        raise SystemExit(f"No scenes or patches in {f.filename}. Run inspect on it to see what it holds.")
     return list(found.items())
+
+def is_patch(g):
+    return max(g["mask"].shape) < 4 * T
+
+def scene_of(name, g):
+    return name.rsplit("_", 1)[0] if is_patch(g) else name
 
 def products(path):
     """{(uid, is it the post-fire image): product name}. The metadata has one row per 512-pixel patch."""
@@ -59,20 +65,34 @@ def products(path):
     return {(u, bool(p)): n for u, p, n in m.itertuples(index=False)}
 
 def comments(g):
-    return [int(c) for c in re.findall(r"\d+", str(g["post_fire"].attrs.get("comments", "")))]
+    """The authors' comment codes. The patch file has them on each patch; the full scenes have none."""
+    c = g.attrs.get("comments", g["post_fire"].attrs.get("comments", ""))
+    return [int(x) for x in re.findall(r"\d+", str(c))]
+
+def patch_comments(path):
+    """{scene: comment codes of all its patches}, so that the full scenes can use them too."""
+    out = {}
+    with h5py.File(path) as f:
+        for name, g in scenes(f):
+            out.setdefault(scene_of(name, g), set()).update(comments(g))
+    return {k: sorted(v) for k, v in out.items()}
 
 def read(ds, names):
-    """Bands as (band, row, col), in blocks of whole chunks so that each is unpacked once."""
-    assert ds.shape[2] == len(BANDS) and ds.dtype.kind in "ui", f"{ds.name}: {ds.dtype} {ds.shape}"
-    chunk = ds.chunks[0] if ds.chunks else T
-    step, idx = chunk * -(-512 // chunk), [BANDS.index(b) for b in names]
-    out = np.empty((len(idx), *ds.shape[:2]), np.uint16)
-    for r in range(0, ds.shape[0], step):
-        out[:, r:r + step] = np.moveaxis(ds[r:r + step][..., idx], -1, 0)
+    """Bands as (band, row, col), from (band, row, col) or (row, col, band), in blocks of whole chunks."""
+    first = ds.shape[0] == len(BANDS)  # CaBuAr's full scenes store bands first
+    assert first or ds.shape[2] == len(BANDS), f"{ds.name}: {ds.dtype} {ds.shape}"
+    assert ds.dtype.kind in "ui", f"{ds.name}: {ds.dtype}"
+    rows, idx = ds.shape[1 if first else 0], [BANDS.index(b) for b in names]
+    chunk = (ds.chunks[1 if first else 0] if ds.chunks else T)
+    step = chunk * -(-512 // chunk)
+    out = np.empty((len(idx), rows, ds.shape[2 if first else 1]), np.uint16)
+    for r in range(0, rows, step):
+        out[:, r:r + step] = ds[idx, r:r + step] if first else np.moveaxis(ds[r:r + step][..., idx], -1, 0)
     return out
 
 def darkest(im):
-    """DN of the darkest 0.1% of B02 or B04. With the L2A offset of 1000 it can't be far below 1000."""
+    """DN of the darkest 0.1% of B02 or B04. Without the L2A offset, it is near 0 unless haze covers the scene.
+    With the offset it can be anywhere up to about 1000: values below 1000 are negative reflectances (shadow, water)."""
     return min(float(np.percentile(b[b > 0], 0.1)) if b.any() else np.nan for b in im[:2, ::4, ::4])
 
 def per_tile(a):
@@ -110,12 +130,14 @@ def save_tile(path, t, im, burned):
                         l2a_offset=np.array([t["offset_t1"], t["offset_t2"]], np.int32),
                         meta=np.array(json.dumps({"hazard": "burn", "dataset": "CaBuAr", "resolution_m": 20})))
 
-def cut_scene(uid, g, names, out, n_free):
-    """names: product of each date. Returns (row for scenes.csv, rows for tiles.csv)."""
-    codes, burned = comments(g), g["mask"][...].squeeze() > 0
-    cells = [] if {4, 12} & set(codes) else np.argwhere(per_tile(burned)).tolist()  # 4, 12: mask unusable
-    s = dict(uid=uid, comments="-".join(map(str, codes)), pre_product=names[0], post_product=names[1],
-             burned_cells=" ".join(f"{r}_{c}" for r, c in cells))
+def cut_scene(uid, g, names, out, n_free, notes={}):
+    """names: product of each date; notes: comments by scene. Returns (row for scenes.csv, rows for tiles.csv).
+    A patch gives only burned tiles: its other tiles are next to the fire, and its place in the scene is unknown."""
+    patch, scene, burned = is_patch(g), scene_of(uid, g), g["mask"][...].squeeze() > 0
+    codes = comments(g) or notes.get(scene, [])
+    cells = [] if patch or {4, 12} & set(codes) else np.argwhere(per_tile(burned)).tolist()  # 4, 12: mask unusable
+    s = dict(uid=uid, scene=scene, source="patch" if patch else "full", comments="-".join(map(str, codes)),
+             pre_product=names[0], post_product=names[1], burned_cells=" ".join(f"{r}_{c}" for r, c in cells))
     bad, found = [SKIP[c] for c in codes if c in SKIP], [PRODUCT.search(n) for n in names]
     if "pre_fire" not in g:
         return s | {"status": "no pre-fire image"}, []
@@ -125,12 +147,12 @@ def cut_scene(uid, g, names, out, n_free):
     off = [1000 if int(m[1]) >= 400 else 0 for m in found]  # baseline 04.00 added 1000 DN to every pixel
     dark = [darkest(d) for d in im]
     s |= dict(offset_t1=off[0], offset_t2=off[1], dark_t1=dark[0], dark_t2=dark[1])
-    if any(not (d > 850 if o else d < 850) for o, d in zip(off, dark)):
-        return s | {"status": "pixels contradict the L2A offset"}, []
-    tiles, counts = choose(uid, im, burned, off, n_free)
+    if any(o == 0 and d > 850 for o, d in zip(off, dark)):
+        return s | {"status": "too bright for no L2A offset (haze over the scene?)"}, []
+    tiles, counts = choose(uid, im, burned, off, 0 if patch else n_free)
     for t in tiles:
         save_tile(out, t, im, burned)
-    return s | {"status": "used"} | counts, tiles
+    return s | {"status": "used"} | counts, [t | {"scene": scene, "source": s["source"]} for t in tiles]
 
 def load(path, dtype={"uid": str}):
     return pd.read_csv(path, dtype=dtype, keep_default_na=False) if path.exists() else pd.DataFrame()
@@ -141,14 +163,15 @@ def add(path, rows, key):
     df.to_csv(path.with_suffix(".tmp"), index=False)
     path.with_suffix(".tmp").replace(path)
 
-def cut(files, out, n_free, names):
+def cut(files, out, n_free, names, notes={}):
     out.mkdir(parents=True, exist_ok=True)
     for path in files:
         with h5py.File(path) as f:
             for uid, g in scenes(f):
                 if uid in set(load(out / "scenes.csv").get("uid", [])):
                     continue
-                s, tiles = cut_scene(uid, g, [names.get((uid, post), "") for post in (False, True)], out, n_free)
+                key = scene_of(uid, g)
+                s, tiles = cut_scene(uid, g, [names.get((key, post), "") for post in (False, True)], out, n_free, notes)
                 if tiles:
                     add(out / "tiles.csv", tiles, "file")
                 add(out / "scenes.csv", [s], "uid")  # last, so a scene listed here is complete
@@ -158,7 +181,9 @@ def cut(files, out, n_free, names):
     print(s.filter(regex="^(tiles|free)_").apply(pd.to_numeric).sum().to_string())
 
 def group(s, t):
-    """Drops cloudy tiles, and fire-free ones that burned in another scene. Adds place and fold."""
+    """Drops cloudy tiles, fire-free ones that burned in another scene, and the patches of any scene that was
+    also cut whole (the full scene decides). Adds place and fold."""
+    t = t[~((t.source == "patch") & t.scene.isin(s.scene[s.source == "full"]))]
     place = dict(zip(s.uid, s.post_product.str.extract(PRODUCT)[1]))  # same Sentinel-2 tile, same ground
     burned = {(place[u], c) for u, cells in zip(s.uid, s.burned_cells) for c in cells.split()}
     t = t.assign(place=t.uid.map(place))
@@ -184,7 +209,11 @@ def inspect(path):
         print(f"\n{path}: {len(f)} entries")
         tree(f)
         items = scenes(f)
-        print(f"{len(items)} full scenes, {sum('pre_fire' in g for _, g in items)} with pre_fire")
+        for kind in ("full scenes", "patches"):
+            got = [(n, g) for n, g in items if is_patch(g) == (kind == "patches")]
+            if got:
+                print(f"{len(got)} {kind} of {len({scene_of(n, g) for n, g in got})} scenes, "
+                      f"{sum('pre_fire' in g for _, g in got)} with pre_fire, {sum(bool(comments(g)) for _, g in got)} with comments")
         for uid, g in items[:3]:
             a, m = read(g["post_fire"], BANDS)[:, ::8, ::8], g["mask"][...]
             some = (a > 0).all(0)
@@ -204,7 +233,9 @@ def main(argv=None):
         for f in a.files:
             inspect(f)
     elif a.cmd == "cut":
-        cut(a.files, a.out, a.free, products(a.meta))
+        if not PATCHES.exists():
+            print(f"WARNING: no {PATCHES}, so the full scenes' comments are unknown and none is left out for them")
+        cut(a.files, a.out, a.free, products(a.meta), patch_comments(PATCHES) if PATCHES.exists() else {})
     else:
         s, tiles = load(a.out / "scenes.csv"), load(a.out / "tiles.csv")
         t = group(s, tiles)
