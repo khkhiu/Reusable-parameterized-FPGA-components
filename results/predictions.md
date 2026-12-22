@@ -89,3 +89,70 @@ A, B, C, D1 and D2 at all five clocks (6.67, 5, 4, 3.33 and 2.5 ns), rebuilt wit
 
 Why: A and A2, nearly the same design, differed by up to 22 LUT, 6 FF and 0.4 ns. A strategy change
 can move LUT and timing more than that, but FF counts are mostly fixed by HLS before implementation.
+
+# H3 predictions
+
+Written after the MLP was frozen (`model/h3_params.json`, commit `5ef75cd`) and before any HLS code for the
+slot exists. `CfgBurn16`, 6.67 ns, default strategy. Every variant is A with C4 and C5 replaced by the decider.
+C2, P, V_min and the other registers stay writable.
+
+| Variant | Decider | Constants |
+|---|---|---|
+| `r1` | Rule, T fixed | fold 0, T = 5120 (exactly 5/16) |
+| `r3` | Rule, T fixed | fold 1, T = 11136 |
+| `r2` | Rule, T writable (15 bits) | |
+| `m1` | 4-bit MLP, weights fixed | fold 0 |
+| `m2` | 4-bit MLP, weights fixed | fold 1 |
+| `m3` | 4-bit MLP, 49 weights writable (196 bits) | |
+
+`r3` is new. T = 5/16 needs only a shift and an add, so `r1` alone would overstate what a writable T costs.
+
+## Rule
+
+| | r1 | r3 | r2 |
+|---|---|---|---|
+| LUT | 1,050 to 1,200 | 1,050 to 1,200 | 1,080 to 1,230 |
+| FF | 1,530 to 1,720 | 1,530 to 1,720 | 1,570 to 1,760 |
+| DSP | 7 | 9 | 9 |
+| BRAM | 0 | 0 | 0 |
+
+`r2 - r3`: 10 to 50 LUT, 30 to 50 FF, 0 DSP.
+
+Why:
+- A without C4, C5 and the FIFO between them is about 1,000 LUT, 1,465 FF and 5 DSP.
+- The rule adds 110 to 160 LUT and 4 DSP (D1 against C, and a Yosys estimate).
+- With T = 5/16, T x s2 needs no DSP, and the next product is narrow enough for one DSP instead of two.
+- T costs the same per bit as H1's registers did: 1.3 LUT and 2.6 FF.
+
+## MLP, multipliers forced into LUTs
+
+| | m1 | m2 | m3 |
+|---|---|---|---|
+| LUT | 1,500 to 1,850 | within 100 of m1 | 2,550 to 3,300 |
+| FF | 1,580 to 1,900 | within 100 of m1 | 1,900 to 2,600 |
+| DSP | 5 | 5 | 5 |
+| BRAM (18 Kb) | 0 | 0 | 2 |
+
+`m3 - m1`: 900 to 1,600 LUT and 300 to 800 FF.
+
+Why:
+- `m1` needs about 780 bits of adders and `m2` about 800. Vivado can add three numbers in one LUT row, so
+  the slot is 500 to 850 LUT.
+- `m3` needs 40 real 4 x 10 multipliers, 25 to 40 LUT each, and the same adders.
+- `m3` holds its weights twice, in a memory on AXI4-Lite and in 196 registers.
+
+## MLP, multipliers left to the tool
+
+- DSP: 5 for all three, because 4-bit multipliers are small. Low confidence: if the tool does use DSPs,
+  `m3` will be near 45 and the LUT figures above do not apply.
+- If DSP is 5, LUT and FF are within 5% of the LUT-only builds.
+
+## Expected for H3
+
+- Writable costs more per bit for the MLP than for the rule: at least 4 LUT per writable bit (`m3 - m1`),
+  against 1.3 in H1 (A minus B). Fixing a weight removes a multiplier; fixing T removes little.
+- The fixed MLP costs 300 to 750 more LUT than `r2` and 4 fewer DSP.
+- Every build has II = 1, meets 6.67 ns and matches the integer models bit for bit.
+
+Yosys gives only rough numbers: the rule estimate was checked against D1, but nothing built in Vivado
+checks the MLP one.
