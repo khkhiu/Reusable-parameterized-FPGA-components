@@ -293,7 +293,7 @@ def run_case(t, case):  # adds the C1 and U outputs run_pipeline doesn't return
     out["u_scl"] = np.stack([rm.u_upsample_scl(s) for s in case.scl])
     return out
 
-def write_case(root, cfg_name, name, t, case, out, description):
+def write_case(root, cfg_name, name, t, case, out, description, extra={}):  # extra: {file: (array, dtype)}
     d = root / cfg_name / name
     d.mkdir(parents=True, exist_ok=True)
     files = {}
@@ -313,6 +313,8 @@ def write_case(root, cfg_name, name, t, case, out, description):
             put(fname, get(out), dtype)
     tile = out["tile"]
     put("c6_result.u32", [tile.flag, tile.change_count, tile.valid_count], "<u4")
+    for fname, (arr, dtype) in extra.items():
+        put(fname, arr, dtype)
     c = t.cfg
     meta = {"spec_version": rm.SPEC_VERSION, "generator_version": GENERATOR_VERSION,
             "config": {"name": cfg_name, "W_ND": c.W_ND, "F_ND": c.F_ND, "DIR": c.DIR.name,
