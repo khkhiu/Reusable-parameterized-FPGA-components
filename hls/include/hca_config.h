@@ -72,6 +72,7 @@ struct HcaCfg {
 typedef HcaCfg<16, DIR_LOSS> CfgLandslide16; // R0 base: NDVI loss
 typedef HcaCfg<16, DIR_GAIN> CfgFlood16; // R1: NDWI gain
 typedef HcaCfg< 8, DIR_LOSS> CfgLandslide8; // R3: precision variant
+typedef HcaCfg<16, DIR_LOSS> CfgBurn16; // R2 and H3: NBR loss
 
 // Minimal pipeline (build phase 2): harmonisation compiled out, C3 replaced by an all-valid mask stub in the top.
 typedef HcaCfg<16, DIR_LOSS, false> CfgLandslide16Min;

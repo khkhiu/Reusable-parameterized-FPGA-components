@@ -6,13 +6,15 @@
 
 namespace hca {
 
-enum S2Band { S2_B03 = 3, S2_B04 = 4, S2_B08 = 8 };   // 10 m bands used in v3
+enum S2Band { S2_B03 = 3, S2_B04 = 4, S2_B08 = 8, S2_B12 = 12 };   // B12 is 20 m, the others 10 m
  
 struct Routing { S2Band a, b; };
 static const Routing ROUTE_LANDSLIDE = { S2_B08, S2_B04 }; // NDVI
 static const Routing ROUTE_FLOOD     = { S2_B03, S2_B08 }; // NDWI
+static const Routing ROUTE_BURN      = { S2_B08, S2_B12 }; // NBR
 static const unsigned INVALID_LANDSLIDE = INVALID_BASE | (1u << SCL_WATER);
 static const unsigned INVALID_FLOOD     = INVALID_BASE;
+static const unsigned INVALID_BURN      = INVALID_BASE;
  
 template <class Cfg>
 inline void common_defaults(typename Cfg::regs_t &r) {
@@ -39,6 +41,14 @@ inline void flood_defaults(typename Cfg::regs_t &r) {
     common_defaults<Cfg>(r);
     r.invalid_classes = INVALID_FLOOD;
     r.T = 0.2; // PLACEHOLDER
+    r.P = 0.05; // PLACEHOLDER
+}
+
+template <class Cfg>
+inline void burn_defaults(typename Cfg::regs_t &r) {
+    common_defaults<Cfg>(r);
+    r.invalid_classes = INVALID_BURN;
+    r.T = 0.2; // PLACEHOLDER; tuned values in model/h3_params.json
     r.P = 0.05; // PLACEHOLDER
 }
 

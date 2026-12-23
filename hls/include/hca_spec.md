@@ -263,6 +263,28 @@ flag = (valid_count < V_min)                    ? FLAG_INSUFFICIENT
      :                                            FLAG_NO_CHANGE
 ```
  
+### The decision slot (H3)
+
+A slot replaces C4 and C5. It reads C2's `band_px_t` and writes C5's `chg_px_t`, one per pixel. Every slot has the same valid bit as C4 and C5:
+
+```
+s_d    = A_d + B_d                                     // 18-bit signed
+valid  = !nodata[T1] && !nodata[T2] && s_T1 > 0 && s_T2 > 0
+change = valid && decision
+```
+
+**`slot_rule`**, the threshold rule without a division (loss only, exact):
+
+```
+d_d      = min(max(A_d − B_d, −s_d), s_d)              // C4's clamp
+u        = d_T2 × 2^F + T × s_T2                       // 33-bit signed for any T
+decision = s_T1 × u < (d_T1 × s_T2) × 2^F              // 51-bit signed
+```
+
+It is C4 and C5 without the rounding of ND, so it can differ from them on pixels right at the threshold.
+
+**`slot_mlp`**, the 4-8-1 network: `model/slot_mlp.py` is its specification.
+
 ## 8. Rationale
  
 **Registers truncate.** AP_TRN is what a plain C++ assignment to an `ap_ufixed` does, so the host code needs no special rounding. The cost is a small downward bias: T = 0.2 becomes 0.19995 at W_ND = 16 and 0.1875 at W_ND = 8. Pick real thresholds with this in mind.

@@ -25,13 +25,13 @@ from pathlib import Path
 
 HLS = Path(__file__).resolve().parent
 ROOT = HLS.parent
-NAME = re.compile(r"^top_(?P<variant>[a-z]\d?)_(?P<cfg>Cfg\w+?)(?:_p(?P<nd_pipe>\d))?_(?P<clock>\d+(?:p\d+)?)ns"
+NAME = re.compile(r"^top_(?P<variant>[a-z]\d?)_(?P<cfg>Cfg\w+?)(?:_p(?P<nd_pipe>\d)|_lut)?_(?P<clock>\d+(?:p\d+)?)ns"
                   r"(?:_s(?P<strat_tag>[A-Za-z0-9]+))?$")
 HIER_COLS = ["LUT", "logic_LUT", "LUTRAM", "SRL", "FF", "RAMB36", "RAMB18", "URAM", "DSP"]
 PARTS = [  # (pattern in instance or module name, block); first match wins
     ("control_s_axi", "AXI4-Lite adapter"), ("udiv", "divider"), ("fifo", "FIFO"),
     ("u_upsample", "U"), ("c1_band_sync", "C1"), ("c2_harmonise", "C2"), ("c3_mask", "C3"),
-    ("c4_nd", "C4"), ("c5_temporal", "C5"), ("c6_tile", "C6"), ("pipeline", "dataflow region"),
+    ("c4_nd", "C4"), ("c5_temporal", "C5"), ("c6_tile", "C6"), ("slot_", "slot"), ("pipeline", "dataflow region"),
     ("regslice", "stream register slice"), ("line_RAM", "SCL line buffer"),
     ("mac_muladd", "multiply-add"), ("mul_", "multiply"),
 ]

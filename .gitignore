@@ -78,3 +78,4 @@ Thumbs.db
 # Exceptions (things that match a rule above but SHOULD be committed)
 !results/**/*.csv
 !results/**/*.md
+.venv*/
