@@ -156,3 +156,33 @@ Why:
 
 Yosys gives only rough numbers: the rule estimate was checked against D1, but nothing built in Vivado
 checks the MLP one.
+
+# H3 predictions at 3.33 ns
+
+Written after the 6.67 ns builds (commit `c445fe6`) and before any H3 build at 3.33 ns. Same variants
+and settings.
+
+| | LUT | FF | DSP | BRAM |
+|---|---|---|---|---|
+| `r1` | 950 to 1,100 | 1,770 to 1,980 | 8 | 0 |
+| `r3` | 950 to 1,080 | 1,840 to 2,050 | 9 | 0 |
+| `r2` | 950 to 1,080 | 1,870 to 2,080 | 9 | 0 |
+| `m1` | 1,380 to 1,650 | 1,970 to 2,280 | 5 | 0 |
+| `m2` | within 120 of m1 | within 120 of m1 | 5 | 0 |
+| `m3` | 2,900 to 3,200 | 3,350 to 3,850 | 5 | 2 |
+| `m1` `_lut` | 1,400 to 1,750 | 1,970 to 2,350 | 6 | 0 |
+| `m2` `_lut` | within 120 of m1 | within 120 of m1 | 5 | 0 |
+| `m3` `_lut` | 3,250 to 3,650 | 2,900 to 3,500 | 5 | 2 |
+
+- `r2 - r3`: at most 10 LUT either way, exactly 30 FF, 0 DSP. T costs its storage at any clock.
+- `m3 - m1`: at least 6 LUT per writable bit in both settings. The faster clock adds registers, not
+  arithmetic.
+- Every build has II = 1 and meets 3.33 ns.
+
+Why:
+- In A, going from 6.67 to 3.33 ns added about 140 FF outside C4 and C5 (C1, C2 and C6), and took about
+  90 to 150 LUT out of C2 and the FIFO after it. The same blocks surround the slot here.
+- D1, which holds the rule, gained 95 FF and lost 5 LUT, with the same DSPs.
+- The MLP needs more stages. `m3` `_lut` gains the most, because its products (40 of 14 bits) are likely
+  to be registered; the tool's choice already has registers there.
+- Least certain: the FF of the MLP builds.
