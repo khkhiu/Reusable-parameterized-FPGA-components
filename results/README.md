@@ -12,7 +12,8 @@ its own section below.
 | `power.csv` | Vivado's power estimate for each build | `hls/collect_results.py` |
 | `variant_d_vs_spec.csv` | D1's and D2's results against the spec, for every `CfgLandslide16` vector | `model/variant_d.py` |
 | `h3_accuracy.csv` | H3: detection and false-alarm rates of the rule and the MLP | `model/h3_fit.py` |
-| `predictions.md` | Predictions, each committed before the build it predicts | By hand |
+| `h3_figure.png`, `.pdf` | H3: accuracy against area, and what writable costs | `results/plot_h3.py` |
+| `predictions.md` | Predictions, written before the builds they predict. All were also committed before them, except H3's at 3.33 ns | By hand |
 
 ## Build names
 
@@ -82,9 +83,13 @@ boundaries, `c − d1` the modular interface (C4 must output the index, which ne
 ## H3: the decision stage
 
 The pipeline of `a` with C4 and C5 replaced by a decider, in one slot with one interface.
-`CfgBurn16`, 6.67 ns, default strategy. Every build has II = 1, meets timing, and passes C
+`CfgBurn16`, 6.67 and 3.33 ns, default strategy. Every build has II = 1, meets timing, and passes C
 simulation on 25 vectors and co-simulation on 2, with every set of constants it can hold.
 Regenerate the vectors with `model/make_slot_vectors.py`.
+
+![Accuracy against area, and what writable costs](h3_figure.png)
+
+At 6.67 ns:
 
 | Variant | Decider | Writable | LUT | FF | DSP | BRAM | Slot LUT | Slot FF |
 |---|---|---|---|---|---|---|---|---|
@@ -101,6 +106,15 @@ Regenerate the vectors with `model/make_slot_vectors.py`.
 BRAM is in 18 Kb halves. The slot's LUTs are approximate: Vivado moves some of its input logic into
 the FIFO before it.
 
+At 3.33 ns (whole design):
+
+| | `r1` | `r3` | `r2` | `m1` | `m2` | `m3` | `m1` `_lut` | `m2` `_lut` | `m3` `_lut` |
+|---|---|---|---|---|---|---|---|---|---|
+| LUT | 1,129 | 1,109 | 1,099 | 1,483 | 1,575 | 3,120 | 1,589 | 1,647 | 3,079 |
+| FF | 1,779 | 1,853 | 1,883 | 1,966 | 2,076 | 3,479 | 2,194 | 2,310 | 2,937 |
+| DSP | 8 | 9 | 9 | 5 | 5 | 5 | 6 | 5 | 5 |
+| BRAM | 0 | 0 | 0 | 0 | 0 | 2 | 0 | 0 | 2 |
+
 **Accuracy** (`h3_accuracy.csv`; tiles at least 5% burned against fire-free ones, five folds by
 ground, pooled): the rule detects 127 of 140 with 31 false alarms in 207 (balanced accuracy 0.879),
 the 4-bit MLP 130 with 10 (0.940). The gain is +0.061, 95% range +0.027 to +0.099. It is +0.101 if 1%
@@ -108,12 +122,18 @@ burned counts and +0.025 if 10% does, and 15 of the 21 fewer false alarms are in
 
 **What writable costs:**
 
-| | LUT | FF | LUT per bit | FF per bit |
-|---|---|---|---|---|
-| H1, `a - b`, 224 bits | 300 | 571 | 1.3 | 2.5 |
-| Rule, `r2 - r3`, 15 bits | -2 | 30 | 0 | 2.0 |
-| MLP, `m3 - m1`, 196 bits | 1,600 | 1,482 | 8.2 | 7.6 |
-| MLP, `m3 - m1`, `_lut` | 1,938 | 710 | 9.9 | 3.6 |
+| | Clock | LUT | FF | LUT per bit | FF per bit |
+|---|---|---|---|---|---|
+| H1, `a - b`, 224 bits | 6.67 | 300 | 571 | 1.3 | 2.5 |
+| | 3.33 | 261 | 609 | 1.2 | 2.7 |
+| Rule, `r2 - r3`, 15 bits | 6.67 | -2 | 30 | -0.1 | 2.0 |
+| | 3.33 | -10 | 30 | -0.7 | 2.0 |
+| MLP, `m3 - m1`, 196 bits | 6.67 | 1,600 | 1,482 | 8.2 | 7.6 |
+| | 3.33 | 1,637 | 1,513 | 8.4 | 7.7 |
+| MLP, `m3 - m1`, `_lut` | 6.67 | 1,938 | 710 | 9.9 | 3.6 |
+| | 3.33 | 1,490 | 743 | 7.6 | 3.8 |
+
+The block figures below are from the 6.67 ns builds.
 
 - **The rule's T costs only its storage:** 15 FF in the AXI4-Lite adapter and 15 in a copy at the top
   level. The slot is the same size with T fixed or writable, because T meets a DSP either way.
@@ -122,12 +142,15 @@ burned counts and +0.025 if 10% does, and 15 of the 21 fewer false alarms are in
   196 are the weight registers; most of the others are pipeline registers in the slot.
 - **Fixed weights are cheap** because multiplying by a known 4-bit number takes at most one addition,
   and hidden units that are never used can be removed (`m1` uses 6 of 8, `m2` 7).
-- **Left to choose, the tools used no DSP for the MLP.** For `m3` the two settings trade LUT for FF.
+- **Left to choose, the tools used no DSP for the MLP.** For `m3` at 6.67 ns the two settings trade LUT
+  for FF. At 3.33 ns, forcing LUTs is better on both (41 LUT and 542 FF less).
+- **The faster clock costs registers, not logic.** From 6.67 to 3.33 ns, FF rise by 192 to 639 and LUT
+  move by at most 36, except in `m3` `_lut`, which loses 451 LUT.
 - `m1` `_lut` has one of the MLP's multiplications in a DSP, although LUTs were asked for.
 - Power (Vivado's estimate, rough): 0.042 to 0.051 W dynamic for `m3`, 0.023 to 0.025 W for `m1` and
   `m2`, 0.019 to 0.022 W for the rule.
 
-**Predictions** (`predictions.md`, commit `0382f5d`): 35 of 43 held. The eight that missed:
+**Predictions at 6.67 ns** (`predictions.md`, commit `0382f5d`): 35 of 43 held. The eight that missed:
 
 | Prediction | Predicted | Built |
 |---|---|---|
@@ -142,6 +165,18 @@ burned counts and +0.025 if 10% does, and 15 of the 21 fewer false alarms are in
 
 `m3` was underestimated because its multipliers are larger than the 25 to 40 LUT assumed: the 11 that
 Vivado lists in the `_lut` build average 62, some of which may be neighbouring logic.
+
+**Predictions at 3.33 ns** (written before the builds, but committed after them, in `60be176`): 36 of 41 held. The five that missed:
+
+| Prediction | Predicted | Built |
+|---|---|---|
+| `r1` LUT | 950 to 1,100 | 1,129 |
+| `r3` LUT | 950 to 1,080 | 1,109 |
+| `r2` LUT | 950 to 1,080 | 1,099 |
+| `m1` FF | 1,970 to 2,280 | 1,966 |
+| `m3` LUT, `_lut` | 3,250 to 3,650 | 3,079 |
+
+The rule's LUTs were expected to fall as they do in A's blocks around the slot. They did not.
 
 ## Regenerating
 

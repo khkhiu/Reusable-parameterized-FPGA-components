@@ -159,8 +159,8 @@ checks the MLP one.
 
 # H3 predictions at 3.33 ns
 
-Written after the 6.67 ns builds (commit `c445fe6`) and before any H3 build at 3.33 ns. Same variants
-and settings.
+Written after the 6.67 ns builds (commit `c445fe6`) and before any H3 build at 3.33 ns, but committed only
+after those builds (`60be176`), so git does not show the order. Same variants and settings.
 
 | | LUT | FF | DSP | BRAM |
 |---|---|---|---|---|
