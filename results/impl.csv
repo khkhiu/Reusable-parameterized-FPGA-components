@@ -57,4 +57,12 @@ top_d2_CfgLandslide16_5ns,5,475,535,7,0,22,114,2.773,yes
 top_d2_CfgLandslide16_5ns_sPerformanceExplore,5,475,535,7,0,22,114,2.773,yes
 top_d2_CfgLandslide16_6p67ns,6.67,480,532,7,0,22,104,4.148,yes
 top_d2_CfgLandslide16_6p67ns_sPerformanceExplore,6.67,480,532,7,0,22,104,4.148,yes
+top_m1_CfgBurn16_6p67ns,6.67,1519,1636,5,0,2,334,4.229,yes
+top_m1_CfgBurn16_lut_6p67ns,6.67,1592,1665,6,0,4,345,4.383,yes
+top_m2_CfgBurn16_6p67ns,6.67,1578,1602,5,0,2,337,4.436,yes
+top_m2_CfgBurn16_lut_6p67ns,6.67,1658,1671,5,0,2,383,4.637,yes
+top_m3_CfgBurn16_6p67ns,6.67,3119,3118,5,2,11,662,4.278,yes
+top_m3_CfgBurn16_lut_6p67ns,6.67,3530,2375,5,2,2,729,4.902,yes
 top_r1_CfgBurn16_6p67ns,6.67,1113,1587,8,0,2,258,4.580,yes
+top_r2_CfgBurn16_6p67ns,6.67,1091,1687,9,0,3,256,4.515,yes
+top_r3_CfgBurn16_6p67ns,6.67,1093,1657,9,0,3,264,4.596,yes

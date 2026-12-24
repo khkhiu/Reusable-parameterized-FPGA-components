@@ -619,3 +619,215 @@ top_d2_CfgLandslide16_6p67ns_sPerformanceExplore,d2,CfgLandslide16,,6.67,Perform
 top_d2_CfgLandslide16_6p67ns_sPerformanceExplore,d2,CfgLandslide16,,6.67,Performance_Explore,1,control_s_axi_U,top_d2_control_s_axi,AXI4-Lite adapter,0,78,78,0,0,77,0,0,0,0
 top_d2_CfgLandslide16_6p67ns_sPerformanceExplore,d2,CfgLandslide16,,6.67,Performance_Explore,1,mac_muladd_17s_15ns_19ns_32_4_1_U6,top_d2_mac_muladd_17s_15ns_19ns_32_4_1,multiply-add,0,51,51,0,0,0,0,0,0,1
 top_d2_CfgLandslide16_6p67ns_sPerformanceExplore,d2,CfgLandslide16,,6.67,Performance_Explore,2,top_d2_mac_muladd_17s_15ns_19ns_32_4_1_DSP48_0_U,top_d2_mac_muladd_17s_15ns_19ns_32_4_1_DSP48_0,multiply-add,0,51,51,0,0,0,0,0,0,1
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,0,inst,top_m1,whole design,0,1519,1485,32,2,1636,0,0,0,5
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,1,(inst),top_m1,top level,1,2,2,0,0,196,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,1,control_s_axi_U,top_m1_control_s_axi,AXI4-Lite adapter,0,261,261,0,0,284,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,1,grp_pipeline_fu_244,top_m1_pipeline,dataflow region,0,1051,1017,32,2,905,0,0,0,5
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,2,slot_mlp_fixed_U0,top_m1_slot_mlp_fixed,slot,0,495,495,0,0,190,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_m1_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,87,87,0,0,96,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_m1_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,17,17,0,0,55,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_m1_c3_mask_HcaCfg_16_0_true_2_s,C3,0,141,109,32,0,153,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_m1_c6_tile_HcaCfg_16_0_true_2_s,C6,0,36,36,0,0,78,0,0,0,1
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_m1_c6_tile_HcaCfg_16_0_true_2_s,C6,1,25,25,0,0,78,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,2,s_band_U,top_m1_fifo_w70_d2_S,FIFO,0,210,210,0,0,146,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,3,U_top_m1_fifo_w70_d2_S_ShiftReg,top_m1_fifo_w70_d2_S_ShiftReg_5,FIFO,0,204,204,0,0,140,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,2,s_raw_U,top_m1_fifo_w70_d2_S_4,FIFO,0,43,43,0,0,146,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,3,U_top_m1_fifo_w70_d2_S_ShiftReg,top_m1_fifo_w70_d2_S_ShiftReg,FIFO,0,36,36,0,0,140,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,1,res_fifo_U,top_m1_fifo_w36_d2_S,FIFO,0,25,25,0,0,77,0,0,0,0
+top_m1_CfgBurn16_6p67ns,m1,CfgBurn16,,6.67,default,2,U_top_m1_fifo_w36_d2_S_ShiftReg,top_m1_fifo_w36_d2_S_ShiftReg,FIFO,0,18,18,0,0,72,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,0,inst,top_m1,whole design,0,1592,1556,32,4,1665,0,0,0,6
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,1,(inst),top_m1,top level,1,2,2,0,0,196,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,1,control_s_axi_U,top_m1_control_s_axi,AXI4-Lite adapter,0,261,261,0,0,284,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,1,grp_pipeline_fu_244,top_m1_pipeline,dataflow region,0,1114,1078,32,4,934,0,0,0,6
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,2,slot_mlp_fixed_U0,top_m1_slot_mlp_fixed,slot,0,620,618,0,2,219,0,0,0,1
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,3,(slot_mlp_fixed_U0),top_m1_slot_mlp_fixed,slot,1,99,97,0,2,219,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U43,top_m1_mul_10ns_4s_14_1_1,multiply,0,93,93,0,0,0,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_m1_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,85,85,0,0,96,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_m1_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,18,18,0,0,55,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_m1_c3_mask_HcaCfg_16_0_true_2_s,C3,0,141,109,32,0,153,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_m1_c6_tile_HcaCfg_16_0_true_2_s,C6,0,36,36,0,0,78,0,0,0,1
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_m1_c6_tile_HcaCfg_16_0_true_2_s,C6,1,24,24,0,0,78,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,2,s_band_U,top_m1_fifo_w70_d2_S,FIFO,0,121,121,0,0,146,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,3,U_top_m1_fifo_w70_d2_S_ShiftReg,top_m1_fifo_w70_d2_S_ShiftReg_19,FIFO,0,115,115,0,0,140,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,2,s_raw_U,top_m1_fifo_w70_d2_S_4,FIFO,0,41,41,0,0,146,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,3,U_top_m1_fifo_w70_d2_S_ShiftReg,top_m1_fifo_w70_d2_S_ShiftReg,FIFO,0,35,35,0,0,140,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,1,res_fifo_U,top_m1_fifo_w36_d2_S,FIFO,0,27,27,0,0,77,0,0,0,0
+top_m1_CfgBurn16_lut_6p67ns,m1,CfgBurn16,,6.67,default,2,U_top_m1_fifo_w36_d2_S_ShiftReg,top_m1_fifo_w36_d2_S_ShiftReg,FIFO,0,19,19,0,0,72,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,0,inst,top_m2,whole design,0,1578,1544,32,2,1602,0,0,0,5
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,1,(inst),top_m2,top level,1,2,2,0,0,196,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,1,control_s_axi_U,top_m2_control_s_axi,AXI4-Lite adapter,0,261,261,0,0,284,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,1,grp_pipeline_fu_244,top_m2_pipeline,dataflow region,0,1110,1076,32,2,871,0,0,0,5
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,2,slot_mlp_fixed_U0,top_m2_slot_mlp_fixed,slot,0,644,644,0,0,156,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_m2_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,88,88,0,0,96,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_m2_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,19,19,0,0,55,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_m2_c3_mask_HcaCfg_16_0_true_2_s,C3,0,147,115,32,0,153,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_m2_c6_tile_HcaCfg_16_0_true_2_s,C6,0,40,40,0,0,78,0,0,0,1
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_m2_c6_tile_HcaCfg_16_0_true_2_s,C6,1,29,29,0,0,78,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,2,s_band_U,top_m2_fifo_w70_d2_S,FIFO,0,110,110,0,0,146,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,3,U_top_m2_fifo_w70_d2_S_ShiftReg,top_m2_fifo_w70_d2_S_ShiftReg_5,FIFO,0,104,104,0,0,140,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,2,s_raw_U,top_m2_fifo_w70_d2_S_4,FIFO,0,40,40,0,0,146,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,3,U_top_m2_fifo_w70_d2_S_ShiftReg,top_m2_fifo_w70_d2_S_ShiftReg,FIFO,0,35,35,0,0,140,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,1,res_fifo_U,top_m2_fifo_w36_d2_S,FIFO,0,25,25,0,0,77,0,0,0,0
+top_m2_CfgBurn16_6p67ns,m2,CfgBurn16,,6.67,default,2,U_top_m2_fifo_w36_d2_S_ShiftReg,top_m2_fifo_w36_d2_S_ShiftReg,FIFO,0,18,18,0,0,72,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,0,inst,top_m2,whole design,0,1658,1624,32,2,1671,0,0,0,5
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,1,(inst),top_m2,top level,1,2,2,0,0,196,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,1,control_s_axi_U,top_m2_control_s_axi,AXI4-Lite adapter,0,261,261,0,0,284,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,1,grp_pipeline_fu_244,top_m2_pipeline,dataflow region,0,1181,1147,32,2,940,0,0,0,5
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,2,slot_mlp_fixed_U0,top_m2_slot_mlp_fixed,slot,0,669,669,0,0,225,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,3,(slot_mlp_fixed_U0),top_m2_slot_mlp_fixed,slot,1,142,142,0,0,225,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,3,mul_10ns_4ns_13_1_1_U46,top_m2_mul_10ns_4ns_13_1_1_10,multiply,0,57,57,0,0,0,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,3,mul_10ns_4ns_13_1_1_U49,top_m2_mul_10ns_4ns_13_1_1_11,multiply,0,54,54,0,0,0,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U54,top_m2_mul_10ns_4s_14_1_1_18,multiply,0,61,61,0,0,0,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_m2_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,85,85,0,0,96,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_m2_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,18,18,0,0,55,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_m2_c3_mask_HcaCfg_16_0_true_2_s,C3,0,141,109,32,0,153,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_m2_c6_tile_HcaCfg_16_0_true_2_s,C6,0,36,36,0,0,78,0,0,0,1
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_m2_c6_tile_HcaCfg_16_0_true_2_s,C6,1,24,24,0,0,78,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,2,s_band_U,top_m2_fifo_w70_d2_S,FIFO,0,138,138,0,0,146,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,3,U_top_m2_fifo_w70_d2_S_ShiftReg,top_m2_fifo_w70_d2_S_ShiftReg_21,FIFO,0,132,132,0,0,140,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,2,s_raw_U,top_m2_fifo_w70_d2_S_4,FIFO,0,41,41,0,0,146,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,3,U_top_m2_fifo_w70_d2_S_ShiftReg,top_m2_fifo_w70_d2_S_ShiftReg,FIFO,0,35,35,0,0,140,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,1,res_fifo_U,top_m2_fifo_w36_d2_S,FIFO,0,27,27,0,0,77,0,0,0,0
+top_m2_CfgBurn16_lut_6p67ns,m2,CfgBurn16,,6.67,default,2,U_top_m2_fifo_w36_d2_S_ShiftReg,top_m2_fifo_w36_d2_S_ShiftReg,FIFO,0,19,19,0,0,72,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,0,inst,top_m3,whole design,0,3119,3076,32,11,3118,1,0,0,5
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,1,(inst),top_m3,top level,1,2,2,0,0,196,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,1,control_s_axi_U,top_m3_control_s_axi,AXI4-Lite adapter,0,280,280,0,0,303,1,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,(control_s_axi_U),top_m3_control_s_axi,AXI4-Lite adapter,1,256,256,0,0,303,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,1,grp_pipeline_fu_258,top_m3_pipeline,dataflow region,0,2632,2589,32,11,2368,0,0,0,5
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,slot_mlp_writable_HcaCfg_16_0_true_2_4_U0,top_m3_slot_mlp_writable_HcaCfg_16_0_true_2_4_s,slot,0,2140,2131,0,9,1653,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,(slot_mlp_writable_HcaCfg_16_0_true_2_4_U0),top_m3_slot_mlp_writable_HcaCfg_16_0_true_2_4_s,slot,1,75,66,0,9,545,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_12s_15_4_1_U52,top_m3_mac_muladd_10ns_4s_12s_15_4_1,multiply-add,0,88,88,0,0,44,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_12s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_12s_15_4_1_DSP48_0_63,multiply-add,0,88,88,0,0,44,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U53,top_m3_mac_muladd_10ns_4s_14s_15_4_1,multiply-add,0,107,107,0,0,44,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_55,multiply-add,0,107,107,0,0,44,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U55,top_m3_mac_muladd_10ns_4s_14s_15_4_1_13,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_54,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U57,top_m3_mac_muladd_10ns_4s_14s_15_4_1_14,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_53,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U59,top_m3_mac_muladd_10ns_4s_14s_15_4_1_15,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_52,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U61,top_m3_mac_muladd_10ns_4s_14s_15_4_1_16,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_51,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U63,top_m3_mac_muladd_10ns_4s_14s_15_4_1_17,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_50,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U65,top_m3_mac_muladd_10ns_4s_14s_15_4_1_18,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_49,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U67,top_m3_mac_muladd_10ns_4s_14s_15_4_1_19,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_48,multiply-add,0,54,54,0,0,34,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U77,top_m3_mac_muladd_10ns_4s_14s_15_4_1_20,multiply-add,0,59,59,0,0,44,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_47,multiply-add,0,59,59,0,0,44,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_14s_15_4_1_U78,top_m3_mac_muladd_10ns_4s_14s_15_4_1_21,multiply-add,0,60,60,0,0,44,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_14s_15_4_1_DSP48_0,multiply-add,0,60,60,0,0,44,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_15s_16_4_1_U80,top_m3_mac_muladd_10ns_4s_15s_16_4_1,multiply-add,0,66,66,0,0,45,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_15s_16_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_15s_16_4_1_DSP48_0,multiply-add,0,66,66,0,0,45,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U68,top_m3_mac_muladd_10ns_4s_16s_17_4_1,multiply-add,0,121,121,0,0,43,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_46,multiply-add,0,121,121,0,0,43,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U69,top_m3_mac_muladd_10ns_4s_16s_17_4_1_22,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_45,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U70,top_m3_mac_muladd_10ns_4s_16s_17_4_1_23,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_44,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U71,top_m3_mac_muladd_10ns_4s_16s_17_4_1_24,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_43,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U72,top_m3_mac_muladd_10ns_4s_16s_17_4_1_25,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_42,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U73,top_m3_mac_muladd_10ns_4s_16s_17_4_1_26,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_41,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U74,top_m3_mac_muladd_10ns_4s_16s_17_4_1_27,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_40,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U75,top_m3_mac_muladd_10ns_4s_16s_17_4_1_28,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_39,multiply-add,0,69,69,0,0,33,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_16s_17_4_1_U79,top_m3_mac_muladd_10ns_4s_16s_17_4_1_29,multiply-add,0,67,67,0,0,46,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_16s_17_4_1_DSP48_0,multiply-add,0,67,67,0,0,46,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,mac_muladd_10ns_4s_17s_18_4_1_U81,top_m3_mac_muladd_10ns_4s_17s_18_4_1,multiply-add,0,62,62,0,0,47,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,4,top_m3_mac_muladd_10ns_4s_17s_18_4_1_DSP48_0_U,top_m3_mac_muladd_10ns_4s_17s_18_4_1_DSP48_0,multiply-add,0,62,62,0,0,47,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_m3_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,88,88,0,0,96,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_m3_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,17,17,0,0,55,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_m3_c3_mask_HcaCfg_16_0_true_2_s,C3,0,137,105,32,0,153,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_m3_c6_tile_HcaCfg_16_0_true_2_s,C6,0,37,37,0,0,78,0,0,0,1
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_m3_c6_tile_HcaCfg_16_0_true_2_s,C6,1,26,26,0,0,78,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,s_band_U,top_m3_fifo_w70_d2_S,FIFO,0,110,110,0,0,146,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,U_top_m3_fifo_w70_d2_S_ShiftReg,top_m3_fifo_w70_d2_S_ShiftReg_64,FIFO,0,104,104,0,0,140,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,s_raw_U,top_m3_fifo_w70_d2_S_4,FIFO,0,43,43,0,0,146,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,3,U_top_m3_fifo_w70_d2_S_ShiftReg,top_m3_fifo_w70_d2_S_ShiftReg,FIFO,0,36,36,0,0,140,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,1,res_fifo_U,top_m3_fifo_w36_d2_S,FIFO,0,25,25,0,0,77,0,0,0,0
+top_m3_CfgBurn16_6p67ns,m3,CfgBurn16,,6.67,default,2,U_top_m3_fifo_w36_d2_S_ShiftReg,top_m3_fifo_w36_d2_S_ShiftReg,FIFO,0,18,18,0,0,72,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,0,inst,top_m3,whole design,0,3530,3496,32,2,2375,1,0,0,5
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,1,(inst),top_m3,top level,1,2,2,0,0,196,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,1,control_s_axi_U,top_m3_control_s_axi,AXI4-Lite adapter,0,280,280,0,0,303,1,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,(control_s_axi_U),top_m3_control_s_axi,AXI4-Lite adapter,1,256,256,0,0,303,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,1,grp_pipeline_fu_258,top_m3_pipeline,dataflow region,0,3043,3009,32,2,1625,0,0,0,5
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,slot_mlp_writable_HcaCfg_16_0_true_2_4_U0,top_m3_slot_mlp_writable_HcaCfg_16_0_true_2_4_s,slot,0,2330,2330,0,0,907,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,(slot_mlp_writable_HcaCfg_16_0_true_2_4_U0),top_m3_slot_mlp_writable_HcaCfg_16_0_true_2_4_s,slot,1,384,384,0,0,907,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U66,top_m3_mul_10ns_4s_14_1_1_28,multiply,0,61,61,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U67,top_m3_mul_10ns_4s_14_1_1_29,multiply,0,61,61,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U68,top_m3_mul_10ns_4s_14_1_1_30,multiply,0,61,61,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U69,top_m3_mul_10ns_4s_14_1_1_31,multiply,0,61,61,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U70,top_m3_mul_10ns_4s_14_1_1_32,multiply,0,61,61,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U71,top_m3_mul_10ns_4s_14_1_1_33,multiply,0,61,61,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U72,top_m3_mul_10ns_4s_14_1_1_34,multiply,0,61,61,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U73,top_m3_mul_10ns_4s_14_1_1_35,multiply,0,61,61,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U75,top_m3_mul_10ns_4s_14_1_1_37,multiply,0,66,66,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U77,top_m3_mul_10ns_4s_14_1_1_39,multiply,0,59,59,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,mul_10ns_4s_14_1_1_U79,top_m3_mul_10ns_4s_14_1_1_41,multiply,0,67,67,0,0,0,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_m3_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,88,88,0,0,96,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_m3_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,17,17,0,0,55,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_m3_c3_mask_HcaCfg_16_0_true_2_s,C3,0,137,105,32,0,153,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_m3_c6_tile_HcaCfg_16_0_true_2_s,C6,0,37,37,0,0,78,0,0,0,1
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_m3_c6_tile_HcaCfg_16_0_true_2_s,C6,1,26,26,0,0,78,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,s_band_U,top_m3_fifo_w70_d2_S,FIFO,0,331,331,0,0,149,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,U_top_m3_fifo_w70_d2_S_ShiftReg,top_m3_fifo_w70_d2_S_ShiftReg_44,FIFO,0,322,322,0,0,140,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,s_raw_U,top_m3_fifo_w70_d2_S_4,FIFO,0,43,43,0,0,146,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,3,U_top_m3_fifo_w70_d2_S_ShiftReg,top_m3_fifo_w70_d2_S_ShiftReg,FIFO,0,36,36,0,0,140,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,1,res_fifo_U,top_m3_fifo_w36_d2_S,FIFO,0,25,25,0,0,77,0,0,0,0
+top_m3_CfgBurn16_lut_6p67ns,m3,CfgBurn16,,6.67,default,2,U_top_m3_fifo_w36_d2_S_ShiftReg,top_m3_fifo_w36_d2_S_ShiftReg,FIFO,0,18,18,0,0,72,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,0,inst,top_r1,whole design,0,1113,1079,32,2,1587,0,0,0,8
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,1,(inst),top_r1,top level,1,1,1,0,0,196,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,1,control_s_axi_U,top_r1_control_s_axi,AXI4-Lite adapter,0,260,260,0,0,284,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,1,grp_pipeline_fu_244,top_r1_pipeline,dataflow region,0,639,605,32,2,856,0,0,0,8
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,2,slot_rule_HcaCfg_16_0_true_2_U0,top_r1_slot_rule_HcaCfg_16_0_true_2_s,slot,0,176,176,0,0,141,0,0,0,3
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,3,(slot_rule_HcaCfg_16_0_true_2_U0),top_r1_slot_rule_HcaCfg_16_0_true_2_s,slot,1,175,175,0,0,141,0,0,0,2
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_r1_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,85,85,0,0,96,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_r1_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,15,15,0,0,55,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_r1_c3_mask_HcaCfg_16_0_true_2_s,C3,0,142,110,32,0,153,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_r1_c6_tile_HcaCfg_16_0_true_2_s,C6,0,37,37,0,0,78,0,0,0,1
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_r1_c6_tile_HcaCfg_16_0_true_2_s,C6,1,25,25,0,0,78,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,2,s_band_U,top_r1_fifo_w70_d2_S,FIFO,0,87,87,0,0,146,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,3,U_top_r1_fifo_w70_d2_S_ShiftReg,top_r1_fifo_w70_d2_S_ShiftReg_5,FIFO,0,81,81,0,0,140,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,2,s_raw_U,top_r1_fifo_w70_d2_S_4,FIFO,0,42,42,0,0,146,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,3,U_top_r1_fifo_w70_d2_S_ShiftReg,top_r1_fifo_w70_d2_S_ShiftReg,FIFO,0,35,35,0,0,140,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,1,res_fifo_U,top_r1_fifo_w36_d2_S,FIFO,0,25,25,0,0,77,0,0,0,0
+top_r1_CfgBurn16_6p67ns,r1,CfgBurn16,,6.67,default,2,U_top_r1_fifo_w36_d2_S_ShiftReg,top_r1_fifo_w36_d2_S_ShiftReg,FIFO,0,18,18,0,0,72,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,0,inst,top_r2,whole design,0,1091,1056,32,3,1687,0,0,0,9
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,1,(inst),top_r2,top level,1,2,2,0,0,211,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,1,control_s_axi_U,top_r2_control_s_axi,AXI4-Lite adapter,0,250,250,0,0,299,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,1,grp_pipeline_fu_256,top_r2_pipeline,dataflow region,0,625,590,32,3,926,0,0,0,9
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,2,slot_rule_HcaCfg_16_0_true_2_U0,top_r2_slot_rule_HcaCfg_16_0_true_2_s,slot,0,160,159,0,1,211,0,0,0,4
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,3,(slot_rule_HcaCfg_16_0_true_2_U0),top_r2_slot_rule_HcaCfg_16_0_true_2_s,slot,1,140,139,0,1,211,0,0,0,2
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_r2_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,85,85,0,0,96,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_r2_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,21,21,0,0,55,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_r2_c3_mask_HcaCfg_16_0_true_2_s,C3,0,143,111,32,0,153,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_r2_c6_tile_HcaCfg_16_0_true_2_s,C6,0,42,42,0,0,78,0,0,0,1
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_r2_c6_tile_HcaCfg_16_0_true_2_s,C6,1,31,31,0,0,78,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,2,s_band_U,top_r2_fifo_w70_d2_S,FIFO,0,79,79,0,0,146,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,3,U_top_r2_fifo_w70_d2_S_ShiftReg,top_r2_fifo_w70_d2_S_ShiftReg_5,FIFO,0,74,74,0,0,140,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,2,s_raw_U,top_r2_fifo_w70_d2_S_4,FIFO,0,41,41,0,0,146,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,3,U_top_r2_fifo_w70_d2_S_ShiftReg,top_r2_fifo_w70_d2_S_ShiftReg,FIFO,0,35,35,0,0,140,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,1,res_fifo_U,top_r2_fifo_w36_d2_S,FIFO,0,27,27,0,0,77,0,0,0,0
+top_r2_CfgBurn16_6p67ns,r2,CfgBurn16,,6.67,default,2,U_top_r2_fifo_w36_d2_S_ShiftReg,top_r2_fifo_w36_d2_S_ShiftReg,FIFO,0,18,18,0,0,72,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,0,inst,top_r3,whole design,0,1093,1058,32,3,1657,0,0,0,9
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,1,(inst),top_r3,top level,1,2,2,0,0,196,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,1,control_s_axi_U,top_r3_control_s_axi,AXI4-Lite adapter,0,261,261,0,0,284,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,1,grp_pipeline_fu_244,top_r3_pipeline,dataflow region,0,617,582,32,3,926,0,0,0,9
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,2,slot_rule_HcaCfg_16_0_true_2_U0,top_r3_slot_rule_HcaCfg_16_0_true_2_s,slot,0,160,159,0,1,211,0,0,0,4
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,3,(slot_rule_HcaCfg_16_0_true_2_U0),top_r3_slot_rule_HcaCfg_16_0_true_2_s,slot,1,140,139,0,1,211,0,0,0,2
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,2,(c2_harmonise_HcaCfg_16_0_true_2_U0),top_r3_c2_harmonise_HcaCfg_16_0_true_2_s,C2,1,85,85,0,0,96,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,2,c1_band_sync_HcaCfg_16_0_true_2_U0,top_r3_c1_band_sync_HcaCfg_16_0_true_2_s,C1,0,15,15,0,0,55,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,2,c3_mask_HcaCfg_16_0_true_2_U0,top_r3_c3_mask_HcaCfg_16_0_true_2_s,C3,0,143,111,32,0,153,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,2,c6_tile_HcaCfg_16_0_true_2_U0,top_r3_c6_tile_HcaCfg_16_0_true_2_s,C6,0,38,38,0,0,78,0,0,0,1
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,3,(c6_tile_HcaCfg_16_0_true_2_U0),top_r3_c6_tile_HcaCfg_16_0_true_2_s,C6,1,26,26,0,0,78,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,2,s_band_U,top_r3_fifo_w70_d2_S,FIFO,0,79,79,0,0,146,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,3,U_top_r3_fifo_w70_d2_S_ShiftReg,top_r3_fifo_w70_d2_S_ShiftReg_5,FIFO,0,74,74,0,0,140,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,2,s_raw_U,top_r3_fifo_w70_d2_S_4,FIFO,0,42,42,0,0,146,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,3,U_top_r3_fifo_w70_d2_S_ShiftReg,top_r3_fifo_w70_d2_S_ShiftReg,FIFO,0,35,35,0,0,140,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,1,res_fifo_U,top_r3_fifo_w36_d2_S,FIFO,0,25,25,0,0,77,0,0,0,0
+top_r3_CfgBurn16_6p67ns,r3,CfgBurn16,,6.67,default,2,U_top_r3_fifo_w36_d2_S_ShiftReg,top_r3_fifo_w36_d2_S_ShiftReg,FIFO,0,18,18,0,0,72,0,0,0,0
